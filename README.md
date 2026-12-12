@@ -2,6 +2,12 @@
 
 Prototype jouable d'un endless runner mobile en 3D.
 
+## Télécharger l'application Android
+
+[**Télécharger Mini Subway pour Android (APK)**](https://github.com/redatest/mini_subway_threejs/releases/latest/download/mini-subway.apk)
+
+Le lien pointe toujours vers la dernière version publiée. Le fichier est mis à jour automatiquement après chaque build réussi sur la branche `main`.
+
 ## Fonctionnalités
 - Trois voies, déplacement latéral, saut et glissade.
 - Obstacles (barrières, caisses et trains), collisions et fin de partie.
