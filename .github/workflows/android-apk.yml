@@ -8,6 +8,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,11 +36,35 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Configure Maven mirrors
+        working-directory: android
+        run: |
+          cat > gradle-mirror.init.gradle <<'EOF'
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = uri('https://maven.aliyun.com/repository/gradle-plugin') }
+                  maven { url = uri('https://maven.aliyun.com/repository/google') }
+                  maven { url = uri('https://maven.aliyun.com/repository/central') }
+              }
+          }
+
+          gradle.beforeProject { project ->
+              project.buildscript.repositories {
+                  maven { url = uri('https://maven.aliyun.com/repository/google') }
+                  maven { url = uri('https://maven.aliyun.com/repository/central') }
+              }
+              project.repositories {
+                  maven { url = uri('https://maven.aliyun.com/repository/google') }
+                  maven { url = uri('https://maven.aliyun.com/repository/central') }
+              }
+          }
+          EOF
+
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew --init-script gradle-mirror.init.gradle assembleDebug --no-daemon --max-workers=2
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
