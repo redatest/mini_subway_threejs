@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -66,7 +69,22 @@ jobs:
           chmod +x gradlew
           ./gradlew --init-script gradle-mirror.init.gradle assembleDebug --no-daemon --max-workers=2
 
-      - name: Upload APK
+      - name: Prepare APK release asset
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk mini-subway.apk
+
+      - name: Publish latest APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Android APK
+          body: |
+            Dernière version Android de Mini Subway.
+            Le fichier APK est généré automatiquement à chaque mise à jour de la branche main.
+          files: mini-subway.apk
+          make_latest: true
+          overwrite_files: true
+
+      - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: mini-subway-debug-apk
