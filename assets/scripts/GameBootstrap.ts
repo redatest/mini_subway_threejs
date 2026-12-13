@@ -58,7 +58,7 @@ export class GameBootstrap extends Component {
         this.createRunner();
         this.createHud();
         this.bindControls();
-        this.overlay.string = 'MINI SUBWAY\\nSwipe or press a key to start';
+        this.overlay.string = 'MINI SUBWAY\nSwipe or press a key to start';
         this.refreshHud();
     }
 
