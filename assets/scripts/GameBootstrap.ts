@@ -2,7 +2,7 @@ import {
     _decorator, Component, Node, Vec3, Color, Material, Mesh, MeshRenderer,
     Camera, DirectionalLight, primitives, utils,
     Input, input, EventKeyboard, EventTouch, KeyCode,
-    Canvas, UITransform, Label, HorizontalTextAlignment, VerticalTextAlignment,
+    Canvas, UITransform, Label, HorizontalTextAlignment, VerticalTextAlignment, Layers,
     sys,
 } from 'cc';
 
@@ -185,9 +185,20 @@ export class GameBootstrap extends Component {
     private createHud(): void {
         const canvasNode = new Node('Canvas');
         canvasNode.parent = this.node;
-        canvasNode.addComponent(Canvas);
+        const canvas = canvasNode.addComponent(Canvas);
         const ui = canvasNode.addComponent(UITransform);
         ui.setContentSize(1280, 720);
+        canvasNode.layer = Layers.Enum.UI_2D;
+
+        const uiCameraNode = new Node('UI Camera');
+        uiCameraNode.parent = canvasNode;
+        uiCameraNode.layer = Layers.Enum.UI_2D;
+        const uiCamera = uiCameraNode.addComponent(Camera);
+        uiCamera.projection = Camera.ProjectionType.ORTHO;
+        uiCamera.orthoHeight = 360;
+        uiCamera.priority = 10;
+        uiCamera.visibility = Layers.Enum.UI_2D;
+        canvas.cameraComponent = uiCamera;
 
         this.hud = this.makeLabel(canvasNode, 'HUD', new Vec3(0, 300, 0), 34, new Color(255, 255, 255));
         this.overlay = this.makeLabel(canvasNode, 'Overlay', new Vec3(0, 10, 0), 44, new Color(255, 238, 190));
@@ -197,6 +208,7 @@ export class GameBootstrap extends Component {
     private makeLabel(parent: Node, name: string, position: Vec3, size: number, color: Color): Label {
         const node = new Node(name);
         node.parent = parent;
+        node.layer = Layers.Enum.UI_2D;
         node.setPosition(position);
         const transform = node.addComponent(UITransform);
         transform.setContentSize(1100, 100);
