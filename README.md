@@ -2,6 +2,10 @@
 
 Reconstruction du jeu mobile endless runner avec Cocos Creator 3.8.6 et TypeScript. Le dépôt garde son nom historique `mini_subway_threejs`, mais l'ancienne implémentation Three.js / Vite / Capacitor a été retirée.
 
+## Validation structurelle
+
+Avec Node.js 22 ou supérieur, exécuter `npm run validate:project`. Le contrôle vérifie la structure Cocos, les UUID de scène/script et les références sérialisées. GitHub Actions l'exécute à chaque push et pull request. Ce contrôle ne remplace pas une compilation dans Cocos Creator.
+
 ## Ouverture
 
 1. Installer Cocos Creator **3.8.6**.
