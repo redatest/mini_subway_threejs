@@ -97,7 +97,7 @@ export class GameBootstrap extends Component {
         };
         for (const [key, color] of Object.entries(colors)) {
             const material = new Material();
-            material.initialize({ effectName: 'builtin-standard' });
+            material.initialize({ effectName: 'builtin-unlit', defines: { USE_COLOR: true } });
             material.setProperty('mainColor', color);
             this.mats.set(key, material);
         }
