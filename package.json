@@ -5,5 +5,8 @@
   "version": "3.8.6",
   "creator": {
     "version": "3.8.6"
+  },
+  "scripts": {
+    "validate:project": "node tools/validate-cocos-project.mjs"
   }
 }
