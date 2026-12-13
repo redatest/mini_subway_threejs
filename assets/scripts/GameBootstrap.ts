@@ -45,6 +45,7 @@ export class GameBootstrap extends Component {
     private jumpV = 0;
     private slideTimer = 0;
     private paused = false;
+    private started = false;
     private ended = false;
     private touchStart = new Vec3();
     private best = 0;
@@ -57,6 +58,7 @@ export class GameBootstrap extends Component {
         this.createRunner();
         this.createHud();
         this.bindControls();
+        this.overlay.string = 'MINI SUBWAY\\nSwipe or press a key to start';
         this.refreshHud();
     }
 
@@ -67,7 +69,7 @@ export class GameBootstrap extends Component {
     }
 
     update(dt: number): void {
-        if (this.paused || this.ended) return;
+        if (!this.started || this.paused || this.ended) return;
         const delta = Math.min(dt, 0.05);
         this.distance += this.speed * delta;
         this.speed = Math.min(31, this.initialSpeed + this.distance * 0.0015);
@@ -187,6 +189,9 @@ export class GameBootstrap extends Component {
         this.playerTorso = this.player.children[0];
         this.addShape(this.player, 'Head', 'sphere', new Vec3(0, 1.95, 0.02), new Vec3(0.76, 0.76, 0.76), 'skin');
         this.addShape(this.player, 'Hair', 'sphere', new Vec3(0, 2.22, -0.06), new Vec3(0.78, 0.42, 0.74), 'dark');
+        this.addShape(this.player, 'Left eye', 'sphere', new Vec3(-0.16, 2.0, 0.37), new Vec3(0.075, 0.095, 0.045), 'dark');
+        this.addShape(this.player, 'Right eye', 'sphere', new Vec3(0.16, 2.0, 0.37), new Vec3(0.075, 0.095, 0.045), 'dark');
+        this.addShape(this.player, 'Jacket stripe', 'box', new Vec3(0, 1.12, 0.34), new Vec3(0.12, 0.72, 0.035), 'yellow');
         this.addShape(this.player, 'Backpack', 'box', new Vec3(0, 1.05, -0.48), new Vec3(0.76, 0.85, 0.38), 'blue');
         this.leftLegPivot = new Node('Left leg pivot');
         this.leftLegPivot.parent = this.player;
@@ -291,6 +296,7 @@ export class GameBootstrap extends Component {
     private updateObjects(dt: number): void {
         for (let i = this.objects.length - 1; i >= 0; i--) {
             const item = this.objects[i];
+            if (item.kind === 'coin') item.node.setRotationFromEuler(90, this.distance * 115, 0);
             const p = item.node.position;
             item.node.setPosition(p.x, p.y, p.z + this.speed * dt);
             const itemZ = item.node.position.z;
@@ -363,6 +369,10 @@ export class GameBootstrap extends Component {
     }
 
     private onKeyDown(event: EventKeyboard): void {
+        if (!this.started && !this.ended) {
+            this.started = true;
+            this.overlay.string = ' ';
+        }
         if (event.keyCode === KeyCode.KEY_P || event.keyCode === KeyCode.ESCAPE) {
             this.togglePause();
             return;
@@ -386,6 +396,11 @@ export class GameBootstrap extends Component {
     }
 
     private onTouchEnd(event: EventTouch): void {
+        if (!this.started && !this.ended) {
+            this.started = true;
+            this.overlay.string = ' ';
+            return;
+        }
         const p = event.getLocation();
         const dx = p.x - this.touchStart.x;
         const dy = p.y - this.touchStart.y;
@@ -438,6 +453,7 @@ export class GameBootstrap extends Component {
         this.jumpV = 0;
         this.slideTimer = 0;
         this.paused = false;
+        this.started = true;
         this.ended = false;
         this.player.setPosition(0, 0, this.playerZ);
         this.overlay.string = ' ';
