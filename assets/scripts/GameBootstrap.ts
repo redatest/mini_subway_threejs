@@ -139,6 +139,7 @@ export class GameBootstrap extends Component {
         camera.fov = 48;
         camera.near = 0.1;
         camera.far = 180;
+        camera.visibility = Layers.Enum.DEFAULT;
         camera.clearColor = new Color(122, 184, 220, 255);
 
         const sunNode = new Node('Sun');
