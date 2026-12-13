@@ -1,6 +1,6 @@
 import {
     _decorator, Component, Node, Vec3, Color, Material, Mesh, MeshRenderer,
-    Camera, DirectionalLight, primitives, utils, PrimitiveMode,
+    Camera, DirectionalLight, primitives, utils,
     Input, input, EventKeyboard, EventTouch, KeyCode,
     Canvas, UITransform, Label, HorizontalTextAlignment, VerticalTextAlignment,
     sys,
@@ -102,9 +102,9 @@ export class GameBootstrap extends Component {
         if (cached) return cached;
         let geometry;
         switch (kind) {
-            case 'sphere': geometry = primitives.sphere({ radius: 0.5, segments: 16, rings: 12 }); break;
-            case 'cylinder': geometry = primitives.cylinder({ radius: 0.5, height: 1, radialSegments: 20 }); break;
-            case 'capsule': geometry = primitives.capsule({ radius: 0.35, height: 1.3, sides: 16, heightSegments: 4 }); break;
+            case 'sphere': geometry = primitives.sphere(0.5, { segments: 16 }); break;
+            case 'cylinder': geometry = primitives.cylinder(0.5, 0.5, 1, { radialSegments: 20 }); break;
+            case 'capsule': geometry = primitives.capsule(0.35, 0.35, 1.3, { sides: 16, heightSegments: 8 }); break;
             default: geometry = primitives.box({ width: 1, height: 1, length: 1 }); break;
         }
         const mesh = utils.createMesh(geometry);
