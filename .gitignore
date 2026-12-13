@@ -8,8 +8,5 @@ native/
 *.log
 .DS_Store
 Thumbs.db
-
-# IDE
 .vscode/
 .idea/
-*.iml
