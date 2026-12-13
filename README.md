@@ -1,38 +1,64 @@
-# Mini Subway — Three.js + TypeScript + Capacitor
+# Mini Subway — Cocos Creator
 
-Prototype jouable d'un endless runner mobile en 3D.
+Reconstruction complète de Mini Subway avec **Cocos Creator 3.8.6**, TypeScript et cible Android.
 
-## Télécharger l'application Android
+Le dépôt conserve son nom historique `mini_subway_threejs`, mais le projet n'utilise plus Three.js, Vite, Capacitor ni le navigateur comme moteur de jeu.
 
-[**Télécharger Mini Subway pour Android (APK)**](https://github.com/redatest/mini_subway_threejs/releases/latest/download/mini-subway.apk)
+## État du projet
 
-Le lien pointe toujours vers la dernière version publiée. Le fichier est mis à jour automatiquement après chaque build réussi sur la branche `main`.
+Cette première base Cocos met en place :
+- une scène 3D générée par code (gare simplifiée, voies, rails, éclairage et caméra) ;
+- un personnage provisoire composé de primitives 3D ;
+- trois voies et le changement de voie ;
+- saut et glissade ;
+- obstacles, trains et pièces générés progressivement ;
+- détection de collision, score et redémarrage ;
+- commandes clavier et tactiles.
 
-## Fonctionnalités
-- Trois voies, déplacement latéral, saut et glissade.
-- Obstacles (barrières, caisses et trains), collisions et fin de partie.
-- Pièces à collecter, distance, vitesse progressive et record local.
-- Contrôles tactiles par swipe et boutons, clavier pour le développement.
-- Scène 3D générée en code, sans dépendance à des ressources externes.
+Les primitives sont uniquement des placeholders de gameplay. Le personnage définitif, les animations squelettiques, les modèles de gare, les matériaux finaux, les effets et les sons seront intégrés dans les étapes suivantes.
 
-## Développement
-```bash
-npm install
-npm run dev
+## Ouvrir le projet
+
+1. Installer **Cocos Creator 3.8.6**.
+2. Dans le Dashboard, choisir **Open** et sélectionner le dossier cloné du dépôt.
+3. Attendre l'importation et la compilation TypeScript.
+4. Créer une scène 3D nommée `Main.scene` dans `assets/scenes`.
+5. Ajouter un nœud vide à la scène, le nommer `Game`.
+6. Ajouter le composant `GameBootstrap` depuis `assets/scripts/GameBootstrap.ts` au nœud `Game`.
+7. Enregistrer la scène et la définir comme scène de démarrage dans les paramètres du projet.
+
+Le composant construit la scène et le terrain au lancement. Aucun asset externe n'est requis pour ce prototype.
+
+## Commandes
+
+| Action | Clavier | Tactile |
+|---|---|---|
+| Voie gauche | ← / A | Swipe gauche |
+| Voie droite | → / D | Swipe droite |
+| Sauter | ↑ / W / Espace | Swipe haut |
+| Glisser | ↓ / S | Swipe bas |
+| Recommencer | R | — |
+
+## Génération Android
+
+Dans Cocos Creator :
+1. Ouvrir **Project → Build**.
+2. Choisir **Android**.
+3. Configurer le SDK Android et le NDK compatibles avec la version de Cocos installée.
+4. Générer le projet natif puis compiler l'APK depuis Cocos Creator ou Android Studio.
+
+Le dépôt ne contient pas encore d'APK. Le pipeline Android Capacitor de l'ancienne version Three.js a été retiré : il sera remplacé par un pipeline natif Cocos après validation du projet dans l'éditeur.
+
+## Structure
+
+```
+assets/
+  scripts/
+    GameBootstrap.ts
+project.json
+README.md
 ```
 
-## Build web
-```bash
-npm run build
-```
+## Licence et ressources
 
-## Android
-```bash
-npx cap add android
-npx cap sync android
-npx cap open android
-```
-Dans Android Studio : Build > Build Bundle(s) / APK(s) > Build APK(s).
-
-## État
-Version initiale jouable. Le personnage est un modèle procédural provisoire : il sera remplacé par un GLB riggé et animé. Les collisions et la difficulté sont une première base à équilibrer sur appareil réel.
+Les éléments 3D du prototype sont générés procéduralement. Les modèles, textures, sons et polices définitifs seront ajoutés avec leurs licences et crédits.
