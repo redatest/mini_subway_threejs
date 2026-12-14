@@ -8,15 +8,18 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "predev": "node scripts/download-runner-model.mjs",
-    "prebuild": "node scripts/download-runner-model.mjs"
+    "prebuild": "node scripts/download-runner-model.mjs",
+    "build:android": "npm run build && npx cap sync android"
   },
   "dependencies": {
     "@babylonjs/core": "^8.0.0",
     "@babylonjs/gui": "^8.0.0",
-    "@babylonjs/loaders": "^8.0.0"
+    "@babylonjs/loaders": "^8.0.0",
+    "@capacitor/core": "^7.0.0"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "@capacitor/cli": "^7.0.0"
   }
 }
