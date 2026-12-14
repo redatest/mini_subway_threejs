@@ -146,7 +146,7 @@ async function loadRunnerModel() {
   try {
     const imported = await SceneLoader.ImportMeshAsync(
       "",
-      "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r180/examples/models/gltf/RobotExpressive/",
+      new URL("models/", document.baseURI).href,
       "RobotExpressive.glb",
       scene
     );
