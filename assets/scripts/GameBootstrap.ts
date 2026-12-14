@@ -239,6 +239,8 @@ export class GameBootstrap extends Component {
         uiCamera.projection = Camera.ProjectionType.ORTHO;
         uiCamera.orthoHeight = 360;
         uiCamera.priority = 10;
+        // Ne pas effacer le rendu 3D : la caméra UI ne nettoie que le depth buffer.
+        uiCamera.clearFlags = Camera.ClearFlag.DEPTH_ONLY;
         uiCamera.visibility = Layers.Enum.UI_2D;
         canvas.cameraComponent = uiCamera;
 
