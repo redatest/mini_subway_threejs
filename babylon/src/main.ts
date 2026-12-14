@@ -193,21 +193,23 @@ function spawnPattern(){
 }
 
 const ui=document.createElement("div");ui.id="game-ui";
-ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><strong id="distance">0 m</strong></div><div class="stat"><small>PIÈCES</small><strong id="coins">0</strong></div><div class="stat"><small>RECORD</small><strong id="best">0 m</strong></div></div><div id="message"><h1>MINI SUBWAY</h1><p>Appuie sur une touche ou glisse pour commencer</p></div><div id="hint">← → Changer de voie · ↑ Sauter · ↓ Glisser</div>';
+ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><strong id="distance">0 m</strong></div><div class="stat"><small>PIÈCES</small><strong id="coins">0</strong></div><div class="stat"><small>RECORD</small><strong id="best">0 m</strong></div></div><div id="message"><h1>MINI SUBWAY</h1><p>Appuie sur une touche ou glisse pour commencer</p></div><div id="powerup" hidden></div><div id="hint">← → Changer de voie · ↑ Sauter · ↓ Glisser</div>';
 document.body.appendChild(ui);
 const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins")!,bestEl=ui.querySelector("#best")!,message=ui.querySelector("#message")!;
-let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);\nlet shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0;
+let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);
+let shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0;
 let lane=1,targetX=0,speed=18,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
 bestEl.textContent=best+" m";
 function updateUI(){distanceEl.textContent=Math.floor(score)+" m";coinsEl.textContent=String(coinCount);bestEl.textContent=best+" m";}
 function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");}
 function move(dir:number){lane=Math.max(0,Math.min(2,lane+dir));targetX=laneX[lane];}
-function jumpNow(){if(jump<=0.02&&slide<=0)jumpVelocity=9.4;}
-function slideNow(){if(jump<0.1)slide=0.85;}
+function jumpNow(){if(jump<=0.02&&slide<=0)jumpVelocity=10.2;}
+function slideNow(){if(jump<0.1)slide=0.95;}
 function restart(){
   for(const c of coins)c.dispose();coins.length=0;
   for(const h of hazards)h.mesh.dispose();hazards.length=0;
-  score=0;coinCount=0;speed=17;spawn=0.7;jump=0;jumpVelocity=0;slide=0;lane=1;targetX=0;player.position.set(0,0,4.2);
+  score=0;coinCount=0;speed=18;spawn=1.1;jump=0;jumpVelocity=0;slide=0;shieldTime=0;magnetTime=0;combo=0;lane=1;targetX=0;player.position.set(0,0,4.2);
+  for(const p of pickups)p.mesh.dispose();pickups.length=0;
   over=false;paused=false;started=true;message.setAttribute("hidden","");updateUI();
 }
 function finish(){if(shieldTime>0){shieldTime=0;shake=0.35;return;}over=true;best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
@@ -234,7 +236,8 @@ let last=performance.now();
 engine.runRenderLoop(()=>{
   const now=performance.now(),dt=Math.min((now-last)/1000,0.04);last=now;
   if(started&&!over&&!paused){
-    elapsed+=dt;score+=speed*dt;speed=Math.min(34,18+score*0.00165);\n    shieldTime=Math.max(0,shieldTime-dt);magnetTime=Math.max(0,magnetTime-dt);shake=Math.max(0,shake-dt);
+    elapsed+=dt;score+=speed*dt;speed=Math.min(34,18+score*0.00165);
+    shieldTime=Math.max(0,shieldTime-dt);magnetTime=Math.max(0,magnetTime-dt);shake=Math.max(0,shake-dt);
     player.position.x+=(targetX-player.position.x)*Math.min(1,dt*13);
     if(jump>0||jumpVelocity>0){jumpVelocity-=24*dt;jump=Math.max(0,jump+jumpVelocity*dt);if(jump===0)jumpVelocity=0;}
     slide=Math.max(0,slide-dt);player.position.y=jump;
@@ -244,12 +247,7 @@ engine.runRenderLoop(()=>{
     camera.position.x+=(player.position.x*0.32-camera.position.x)*dt*2.2;
     camera.setTarget(new Vector3(player.position.x*0.18,1.15,-10));
     spawn-=dt;
-    if(spawn<=0){
-      const l=Math.floor(Math.random()*3),r=Math.random();
-      if(r<0.48){for(let i=0;i<7;i++)coin(l,-68-i*2.25);}
-      else hazard(l,r<0.68?"crate":r<0.86?"barrier":"train");
-      spawn=Math.max(0.95,1.45-score*0.000018);
-    }
+    if(spawn<=0){spawnPattern();spawn=Math.max(0.92,1.5-score*0.000018);}
     for(let i=coins.length-1;i>=0;i--){
       const c=coins[i];c.position.z+=speed*dt;c.rotation.y+=dt*3.5;
       if(Math.abs(c.position.z-player.position.z)<1.35&&Math.abs(c.position.x-player.position.x)<1.1&&Math.abs(c.position.y-(1.45+jump))<1.55){
@@ -273,12 +271,23 @@ engine.runRenderLoop(()=>{
       }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
     }
     // A magnetic pickup pulls nearby coins toward the runner.
+    for(let i=pickups.length-1;i>=0;i--){
+      const p=pickups[i];p.mesh.position.z+=speed*dt;p.mesh.rotation.z+=dt*2.4;
+      if(Math.abs(p.mesh.position.z-player.position.z)<1.55&&Math.abs(p.mesh.position.x-player.position.x)<1.25){
+        if(p.kind==="magnet")magnetTime=10;else shieldTime=8;
+        p.mesh.dispose();pickups.splice(i,1);
+      }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
+    }
     // Move sleepers and station modules to create a continuous runner illusion.
     for(const m of scene.meshes){
       if(m.name==="wood sleeper"){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
     }
-    if(Math.floor(score)%5===0)updateUI();\n    if(shieldTime>0)message.innerHTML="<h1>HOVERBOARD</h1><p>Protection : "+Math.ceil(shieldTime)+" s</p>";\n    else if(magnetTime>0)message.innerHTML="<h1>AIMANT</h1><p>Attire les pièces : "+Math.ceil(magnetTime)+" s</p>";\n    else if(!over&&message.innerHTML.includes("HOVERBOARD")||message.innerHTML.includes("AIMANT"))message.setAttribute("hidden","");
+    if(Math.floor(score)%5===0)updateUI();
+    if(shieldTime>0)message.innerHTML="<h1>HOVERBOARD</h1><p>Protection : "+Math.ceil(shieldTime)+" s</p>";
+    else if(magnetTime>0)message.innerHTML="<h1>AIMANT</h1><p>Attire les pièces : "+Math.ceil(magnetTime)+" s</p>";
+    else if(!over&&message.innerHTML.includes("HOVERBOARD")||message.innerHTML.includes("AIMANT"))message.setAttribute("hidden","");
   }
-  if(shake>0){camera.position.x+=(Math.random()-0.5)*shake*0.7;}\n  scene.render();
+  if(shake>0){camera.position.x+=(Math.random()-0.5)*shake*0.7;}
+  scene.render();
 });
 window.addEventListener("resize",()=>engine.resize());
