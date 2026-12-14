@@ -118,24 +118,24 @@ for(const side of [-1,1]){
 const coins:Mesh[]=[];
 type Hazard={mesh:Mesh;kind:"crate"|"barrier"|"train";lane:number};
 const hazards:Hazard[]=[];
-function coin(lane:number,z:number){
+function coin(lane:number,z:number,height=1.45){
   const c=MeshBuilder.CreateTorus("gold coin",{diameter:0.78,thickness:0.16,tessellation:28},scene);
-  c.position.set(laneX[lane],1.45,z);c.rotation.x=Math.PI/2;c.material=mats.gold;
+  c.position.set(laneX[lane],height,z);c.rotation.x=Math.PI/2;c.material=mats.gold;
   const star=MeshBuilder.CreateCylinder("coin center",{diameter:0.28,height:0.06,tessellation:6},scene);
   star.parent=c;star.rotation.x=Math.PI/2;star.material=mats.yellow;
   coins.push(c);
 }
-function hazard(lane:number,kind:Hazard["kind"]){
+function hazard(lane:number,kind:Hazard["kind"],z=-76){
   const x=laneX[lane];let h:Mesh;
   if(kind==="crate"){
-    h=box("maintenance crate",new Vector3(x,0.85,-76),new Vector3(1.45,1.7,1.35),mats.red);
+    h=box("maintenance crate",new Vector3(x,0.85,z),new Vector3(1.45,1.7,1.35),mats.red);
     box("crate stripe",new Vector3(0,0,0.69),new Vector3(1.05,0.12,0.04),mats.yellow,h as unknown as TransformNode);
   }else if(kind==="barrier"){
-    h=box("overhead barrier",new Vector3(x,1.82,-76),new Vector3(1.8,0.32,0.85),mats.yellow);
+    h=box("overhead barrier",new Vector3(x,1.82,z),new Vector3(1.8,0.32,0.85),mats.yellow);
     box("barrier leg",new Vector3(-0.72,-0.78,0),new Vector3(0.13,1.55,0.13),mats.red,h as unknown as TransformNode);
     box("barrier leg",new Vector3(0.72,-0.78,0),new Vector3(0.13,1.55,0.13),mats.red,h as unknown as TransformNode);
   }else{
-    h=box("metro train",new Vector3(x,1.95,-80),new Vector3(2.05,3.9,10.5),mats.teal);
+    h=box("metro train",new Vector3(x,1.95,z),new Vector3(2.05,3.9,10.5),mats.teal);
     box("train windshield",new Vector3(0,0.55,5.28),new Vector3(1.55,1.0,0.08),mats.glass,h as unknown as TransformNode);
     box("train destination",new Vector3(0,1.42,5.3),new Vector3(0.9,0.24,0.06),mats.yellow,h as unknown as TransformNode);
     box("train bumper",new Vector3(0,-1.65,5.28),new Vector3(1.8,0.22,0.12),mats.white,h as unknown as TransformNode);
@@ -143,12 +143,61 @@ function hazard(lane:number,kind:Hazard["kind"]){
   hazards.push({mesh:h,kind,lane});
 }
 
+// Pickups and obstacle sequences are authored as short readable patterns.
+// Every pattern leaves at least one viable route through the three lanes.
+type Pickup={mesh:Mesh;kind:"magnet"|"board"};
+const pickups:Pickup[]=[];
+function pickup(lane:number,kind:Pickup["kind"],z=-76){
+  const m=MeshBuilder.CreateTorus(kind==="magnet"?"magnet token":"board token",{diameter:0.95,thickness:0.2,tessellation:28},scene);
+  m.position.set(laneX[lane],1.45,z);m.rotation.x=Math.PI/2;
+  const mat=new StandardMaterial(kind+" glow",scene);
+  mat.diffuseColor=kind==="magnet"?new Color3(0.05,0.8,1):new Color3(0.25,1,0.45);
+  mat.emissiveColor=mat.diffuseColor.scale(0.45);m.material=mat;
+  pickups.push({mesh:m,kind});
+}
+function coinLine(l:number,z:number,count=8,step=2.15,y=1.45){
+  for(let i=0;i<count;i++)coin(l,z-i*step,y);
+}
+function coinArc(l:number,z:number){
+  for(let i=0;i<7;i++)coin(l,z-i*1.9,1.25+Math.sin(i/6*Math.PI)*1.65);
+}
+function spawnPattern(){
+  const z=-82,roll=Math.random();
+  const safe=Math.floor(Math.random()*3);
+  if(roll<0.18){
+    // Long train: move to the open lane and follow its coin trail.
+    const blocked=(safe+1+Math.floor(Math.random()*2))%3;
+    hazard(blocked,"train",z);coinLine(safe,z-3,9,2.1);
+  }else if(roll<0.36){
+    // Two simultaneous low obstacles; the open lane is the intended route.
+    for(let l=0;l<3;l++)if(l!==safe)hazard(l,Math.random()<0.5?"crate":"barrier",z);
+    coinLine(safe,z-2,8);
+  }else if(roll<0.54){
+    // Jump sequence with a visible elevated coin arc.
+    hazard(safe,"crate",z);coinArc(safe,z-1);
+    coinLine((safe+1)%3,z-7,5);
+  }else if(roll<0.7){
+    // Slide under a maintenance beam, then change lane.
+    hazard(safe,"barrier",z);coinLine((safe+2)%3,z-8,7);
+  }else if(roll<0.84){
+    // Alternating lane gates: requires two quick lane changes.
+    const a=Math.floor(Math.random()*3),b=(a+1+Math.floor(Math.random()*2))%3;
+    hazard(a,"crate",z);hazard(b,"barrier",z-15);
+    coinLine((b+1)%3,z-4,6);
+  }else{
+    // Reward route: a safe coin lane plus a rare power-up.
+    coinLine(safe,z,10,2.0);
+    if(Math.random()<0.55)pickup((safe+1)%3,Math.random()<0.5?"magnet":"board",z-4);
+    else hazard((safe+1)%3,"crate",z);
+  }
+}
+
 const ui=document.createElement("div");ui.id="game-ui";
 ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><strong id="distance">0 m</strong></div><div class="stat"><small>PIÈCES</small><strong id="coins">0</strong></div><div class="stat"><small>RECORD</small><strong id="best">0 m</strong></div></div><div id="message"><h1>MINI SUBWAY</h1><p>Appuie sur une touche ou glisse pour commencer</p></div><div id="hint">← → Changer de voie · ↑ Sauter · ↓ Glisser</div>';
 document.body.appendChild(ui);
 const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins")!,bestEl=ui.querySelector("#best")!,message=ui.querySelector("#message")!;
-let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);
-let lane=1,targetX=0,speed=17,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
+let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);\nlet shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0;
+let lane=1,targetX=0,speed=18,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
 bestEl.textContent=best+" m";
 function updateUI(){distanceEl.textContent=Math.floor(score)+" m";coinsEl.textContent=String(coinCount);bestEl.textContent=best+" m";}
 function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");}
@@ -161,7 +210,7 @@ function restart(){
   score=0;coinCount=0;speed=17;spawn=0.7;jump=0;jumpVelocity=0;slide=0;lane=1;targetX=0;player.position.set(0,0,4.2);
   over=false;paused=false;started=true;message.setAttribute("hidden","");updateUI();
 }
-function finish(){over=true;best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
+function finish(){if(shieldTime>0){shieldTime=0;shake=0.35;return;}over=true;best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
 window.addEventListener("keydown",e=>{
   if(e.code==="Enter"&&over){restart();return;}
   if(e.code==="Escape"&&started&&!over){paused=!paused;message.innerHTML=paused?'<h1>PAUSE</h1><p>Échap pour reprendre</p>':'';if(paused)message.removeAttribute("hidden");else message.setAttribute("hidden","");return;}
@@ -185,12 +234,12 @@ let last=performance.now();
 engine.runRenderLoop(()=>{
   const now=performance.now(),dt=Math.min((now-last)/1000,0.04);last=now;
   if(started&&!over&&!paused){
-    elapsed+=dt;score+=speed*dt;speed=Math.min(29,17+score*0.0012);
+    elapsed+=dt;score+=speed*dt;speed=Math.min(34,18+score*0.00165);\n    shieldTime=Math.max(0,shieldTime-dt);magnetTime=Math.max(0,magnetTime-dt);shake=Math.max(0,shake-dt);
     player.position.x+=(targetX-player.position.x)*Math.min(1,dt*13);
     if(jump>0||jumpVelocity>0){jumpVelocity-=24*dt;jump=Math.max(0,jump+jumpVelocity*dt);if(jump===0)jumpVelocity=0;}
     slide=Math.max(0,slide-dt);player.position.y=jump;
     torso.scaling.y=slide>0?0.55:1;torso.position.y=slide>0?0.85:1.23;
-    const run=Math.sin(elapsed*13)*(slide>0?0.08:0.58);
+    const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
     limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
     camera.position.x+=(player.position.x*0.32-camera.position.x)*dt*2.2;
     camera.setTarget(new Vector3(player.position.x*0.18,1.15,-10));
@@ -216,12 +265,20 @@ engine.runRenderLoop(()=>{
         h.mesh.dispose();hazards.splice(i,1);
       }else if(h.mesh.position.z>15){h.mesh.dispose();hazards.splice(i,1);}
     }
+    for(let i=pickups.length-1;i>=0;i--){
+      const p=pickups[i];p.mesh.position.z+=speed*dt;p.mesh.rotation.z+=dt*2.4;
+      if(Math.abs(p.mesh.position.z-player.position.z)<1.55&&Math.abs(p.mesh.position.x-player.position.x)<1.25){
+        if(p.kind==="magnet")magnetTime=10;else shieldTime=8;
+        p.mesh.dispose();pickups.splice(i,1);
+      }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
+    }
+    // A magnetic pickup pulls nearby coins toward the runner.
     // Move sleepers and station modules to create a continuous runner illusion.
     for(const m of scene.meshes){
       if(m.name==="wood sleeper"){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
     }
-    if(Math.floor(score)%10===0)updateUI();
+    if(Math.floor(score)%5===0)updateUI();\n    if(shieldTime>0)message.innerHTML="<h1>HOVERBOARD</h1><p>Protection : "+Math.ceil(shieldTime)+" s</p>";\n    else if(magnetTime>0)message.innerHTML="<h1>AIMANT</h1><p>Attire les pièces : "+Math.ceil(magnetTime)+" s</p>";\n    else if(!over&&message.innerHTML.includes("HOVERBOARD")||message.innerHTML.includes("AIMANT"))message.setAttribute("hidden","");
   }
-  scene.render();
+  if(shake>0){camera.position.x+=(Math.random()-0.5)*shake*0.7;}\n  scene.render();
 });
 window.addEventListener("resize",()=>engine.resize());
