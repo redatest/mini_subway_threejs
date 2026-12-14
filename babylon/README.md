@@ -16,3 +16,6 @@ npm run build
 ```
 
 Moteur Babylon.js avec WebGL par défaut (compatibilité navigateur), matériaux PBR, ombres, caméra suiveuse, trois voies, saut, glissade, pièces et commandes tactiles/clavier. Les modèles définitifs (personnage, rames, station) devront être intégrés en GLB pour atteindre une finition commerciale.
+
+
+Dernier déclenchement du déploiement Pages : 2026-12-14.
