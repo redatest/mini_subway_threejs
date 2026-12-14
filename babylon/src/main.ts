@@ -1,8 +1,9 @@
 import "./style.css";
+import "@babylonjs/loaders/glTF";
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
   FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode,
-  ShadowGenerator, Mesh, AbstractMesh, Animation, EasingFunction, CubicEase,
+  ShadowGenerator, Mesh, AbstractMesh, Animation, AnimationGroup, SceneLoader, EasingFunction, CubicEase,
 } from "@babylonjs/core";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#renderCanvas")!;
@@ -115,6 +116,62 @@ for(const side of [-1,1]){
   box("sleeve",new Vector3(0,-0.31,0),new Vector3(0.25,0.65,0.27),mats.orange,arm);
   sphere("hand",new Vector3(0,-0.68,0.02),0.22,mats.skin,arm);
 }
+
+ // Animated GLB runner. The procedural figure remains as a fallback if the asset cannot load.
+const fallbackRunnerMeshes = player.getChildMeshes();
+type RunnerState = "idle" | "run" | "jump" | "slide" | "hit" | "dead";
+let runnerState: RunnerState = "idle";
+let runnerModelReady = false;
+let runnerClips: AnimationGroup[] = [];
+let activeRunnerClip: AnimationGroup | null = null;
+const runnerClipFor: Record<RunnerState, string[]> = {
+  idle: ["Idle"], run: ["Running", "Run"], jump: ["Jump"],
+  slide: ["Sitting"], hit: ["No", "Punch"], dead: ["Death"],
+};
+function setRunnerState(next: RunnerState) {
+  runnerState = next;
+  if (!runnerModelReady) return;
+  const names = runnerClipFor[next].map(v => v.toLowerCase());
+  const clip = runnerClips.find(g => names.includes(g.name.toLowerCase()))
+    ?? (next === "slide" ? runnerClips.find(g => g.name.toLowerCase().includes("sitting")) : null)
+    ?? (next === "hit" ? runnerClips.find(g => g.name.toLowerCase().includes("punch")) : null)
+    ?? runnerClips.find(g => g.name.toLowerCase() === "running" || g.name.toLowerCase() === "run");
+  if (!clip || clip === activeRunnerClip) return;
+  activeRunnerClip?.stop();
+  clip.reset();
+  clip.start(next === "idle" || next === "run", 1);
+  activeRunnerClip = clip;
+}
+async function loadRunnerModel() {
+  try {
+    const imported = await SceneLoader.ImportMeshAsync(
+      "",
+      "https://cdn.jsdelivr.net/gh/mrdoob/three.js@r180/examples/models/gltf/RobotExpressive/",
+      "RobotExpressive.glb",
+      scene
+    );
+    const modelRoot = imported.meshes.find(m => m.name === "__root__") ?? imported.meshes[0];
+    if (!modelRoot) throw new Error("Le GLB ne contient aucune racine de modèle.");
+    modelRoot.parent = player;
+    modelRoot.position.set(0, 0, 0);
+    modelRoot.rotation.y = Math.PI;
+    modelRoot.scaling.setAll(1.35);
+    for (const mesh of imported.meshes) {
+      if (mesh !== modelRoot) {
+        mesh.receiveShadows = true;
+        if (mesh instanceof Mesh) shadows.addShadowCaster(mesh);
+      }
+    }
+    runnerClips = imported.animationGroups;
+    runnerModelReady = true;
+    for (const mesh of fallbackRunnerMeshes) mesh.dispose(false, true);
+    setRunnerState(runnerState);
+    console.info("Runner GLB chargé", runnerClips.map(g => g.name));
+  } catch (error) {
+    console.warn("Chargement du personnage 3D impossible, conservation du modèle de secours.", error);
+  }
+}
+void loadRunnerModel();
 const coins:Mesh[]=[];
 type Hazard={mesh:Mesh;kind:"crate"|"barrier"|"train";lane:number};
 const hazards:Hazard[]=[];
@@ -197,14 +254,14 @@ ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><stro
 document.body.appendChild(ui);
 const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins")!,bestEl=ui.querySelector("#best")!,message=ui.querySelector("#message")!;
 let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);
-let shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0;
+let shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0,hitTime=0;
 let lane=1,targetX=0,speed=18,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
 bestEl.textContent=best+" m";
 function updateUI(){distanceEl.textContent=Math.floor(score)+" m";coinsEl.textContent=String(coinCount);bestEl.textContent=best+" m";}
-function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");}
+function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");setRunnerState("run");}
 function move(dir:number){lane=Math.max(0,Math.min(2,lane+dir));targetX=laneX[lane];}
-function jumpNow(){if(jump<=0.02&&slide<=0)jumpVelocity=10.2;}
-function slideNow(){if(jump<0.1)slide=0.95;}
+function jumpNow(){if(jump<=0.02&&slide<=0){jumpVelocity=10.2;setRunnerState("jump");}}
+function slideNow(){if(jump<0.1){slide=0.95;setRunnerState("slide");}}
 function restart(){
   for(const c of coins)c.dispose();coins.length=0;
   for(const h of hazards)h.mesh.dispose();hazards.length=0;
@@ -212,7 +269,7 @@ function restart(){
   for(const p of pickups)p.mesh.dispose();pickups.length=0;
   over=false;paused=false;started=true;message.setAttribute("hidden","");updateUI();
 }
-function finish(){if(shieldTime>0){shieldTime=0;shake=0.35;return;}over=true;best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
+function finish(){if(shieldTime>0){shieldTime=0;shake=0.35;hitTime=0.7;setRunnerState("hit");return;}over=true;setRunnerState("dead");best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
 window.addEventListener("keydown",e=>{
   if(e.code==="Enter"&&over){restart();return;}
   if(e.code==="Escape"&&started&&!over){paused=!paused;message.innerHTML=paused?'<h1>PAUSE</h1><p>Échap pour reprendre</p>':'';if(paused)message.removeAttribute("hidden");else message.setAttribute("hidden","");return;}
@@ -241,9 +298,14 @@ engine.runRenderLoop(()=>{
     player.position.x+=(targetX-player.position.x)*Math.min(1,dt*13);
     if(jump>0||jumpVelocity>0){jumpVelocity-=24*dt;jump=Math.max(0,jump+jumpVelocity*dt);if(jump===0)jumpVelocity=0;}
     slide=Math.max(0,slide-dt);player.position.y=jump;
-    player.scaling.y=slide>0?0.55:1;torso.scaling.y=1;torso.position.y=1.23;
-    const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
-    limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
+    if (!runnerModelReady) {
+      player.scaling.y=slide>0?0.55:1;torso.scaling.y=1;torso.position.y=1.23;
+      const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
+      limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
+    }
+    if (hitTime>0) { hitTime=Math.max(0,hitTime-dt); if(hitTime===0 && !over) setRunnerState("run"); }
+    if (runnerState==="jump" && jump===0) setRunnerState("run");
+    if (runnerState==="slide" && slide===0) setRunnerState("run");
     camera.position.x+=(player.position.x*0.32-camera.position.x)*dt*2.2;
     camera.setTarget(new Vector3(player.position.x*0.18,1.4,-10));
     spawn-=dt;
