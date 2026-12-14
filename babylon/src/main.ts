@@ -155,7 +155,7 @@ async function loadRunnerModel() {
     modelRoot.parent = player;
     modelRoot.position.set(0, 0, 0);
     modelRoot.rotation.y = Math.PI;
-    modelRoot.scaling.setAll(0.85);
+    modelRoot.scaling.setAll(0.65);
     for (const mesh of imported.meshes) {
       if (mesh !== modelRoot) {
         mesh.receiveShadows = true;
