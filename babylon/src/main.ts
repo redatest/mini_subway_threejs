@@ -150,7 +150,7 @@ async function loadRunnerModel() {
       "RobotExpressive.glb",
       scene
     );
-    const modelRoot = imported.meshes.find(m => m.name === "__root__") ?? imported.meshes[0];
+    const modelRoot = imported.transformNodes.find(n => n.name === "__root__") ?? imported.meshes.find(m => m.name === "__root__") ?? imported.meshes.find(m => !m.parent) ?? imported.meshes[0];
     if (!modelRoot) throw new Error("Le GLB ne contient aucune racine de modèle.");
     modelRoot.parent = player;
     modelRoot.position.set(0, 0, 0);
