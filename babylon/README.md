@@ -1,21 +1,42 @@
-# Mini Subway — Babylon.js prototype
+# Mini Subway — Babylon.js
 
-Prototype isolé dans la branche `babylon-prototype`. Le projet Cocos actuel sur `main` reste intact.
+Jeu endless runner 3D développé avec Babylon.js 8, TypeScript et Vite. Cette version est isolée dans la branche `babylon-prototype`; la branche `main` reste inchangée.
 
-## Démarrage
+## Jouer dans le navigateur
+
+- GitHub Pages : https://redatest.github.io/mini_subway_threejs/
+- Commandes clavier : flèches ou WASD, espace pour sauter, bas pour glisser, Échap pour pause.
+- Mobile : commandes tactiles à l'écran ou gestes de balayage.
+
+## Développement
+
 ```bash
 cd babylon
 npm install
 npm run dev
-```
-Ouvrir l'URL Vite affichée dans le terminal.
+``
 
-## Build
+Build web :
+
 ```bash
 npm run build
-```
+``
 
-Moteur Babylon.js avec WebGL par défaut (compatibilité navigateur), matériaux PBR, ombres, caméra suiveuse, trois voies, saut, glissade, pièces et commandes tactiles/clavier. Les modèles définitifs (personnage, rames, station) devront être intégrés en GLB pour atteindre une finition commerciale.
+## Android APK
 
+Le workflow GitHub Actions `Build Mini Subway Android APK` génère automatiquement un APK Android de débogage à chaque modification de `babylon/**` sur cette branche. Le fichier est disponible dans les artefacts du workflow pendant 30 jours et dans la section Releases sous forme de préversion.
 
-Dernier déclenchement du déploiement Pages : 2026-12-14.
+- Releases APK : https://github.com/redatest/mini_subway_threejs/releases
+- Workflow Android : https://github.com/redatest/mini_subway_threejs/actions/workflows/build-android.yml
+
+Pour installer l'APK, télécharger `app-debug.apk`, autoriser temporairement l'installation depuis cette source sur Android, puis lancer l'application. Cette version est signée avec la clé de débogage Android et n'est pas destinée à une publication Play Store.
+
+## Contenu
+
+- Trois voies, obstacles, trains, pièces et bonus aimant / hoverboard.
+- Personnage GLB animé, taille validée à l'échelle 0,585, transitions de saut et glissade avec posture accroupie.
+- Effets de collecte et de bonus, sons synthétisés, ambiance audio déclenchée après interaction.
+- Commandes clavier et tactiles, pause, reprise et redémarrage.
+- Décor de station, rails, quais, signalétique et rames détaillées.
+
+Le modèle GLB est téléchargé pendant le build puis servi localement depuis l'application. Aucun CDN n'est requis au lancement du jeu.
