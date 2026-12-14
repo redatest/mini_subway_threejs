@@ -304,27 +304,33 @@ export class GameBootstrap extends Component {
     private updateObjects(dt: number): void {
         for (let i = this.objects.length - 1; i >= 0; i--) {
             const item = this.objects[i];
-            if (item.kind === 'coin') item.node.setRotationFromEuler(90, this.distance * 115, 0);
+            if (item.kind === 'coin') {
+                item.node.setRotationFromEuler(90, this.distance * 115, 0);
+            }
+
             const p = item.node.position;
             item.node.setPosition(p.x, p.y, p.z + this.speed * dt);
-            const itemZ = item.node.position.z;
-            const reachesRunner = item.kind === 'train'
-                ? itemZ + 5.25 >= this.playerZ - 0.7 && itemZ - 5.25 <= this.playerZ + 0.7
-                : Math.abs(itemZ - this.playerZ) < 1.05;
-            if (!item.resolved && reachesRunner) {
+            const current = item.node.position;
+            const playerX = this.player.position.x;
+            const overlapsX = Math.abs(current.x - playerX) < (item.kind === 'coin' ? 1.05 : 1.35);
+            const overlapsZ = item.kind === 'train'
+                ? current.z + 5.25 >= this.playerZ - 0.7 && current.z - 5.25 <= this.playerZ + 0.7
+                : Math.abs(current.z - this.playerZ) < (item.kind === 'coin' ? 1.35 : 1.05);
+            const overlapsY = item.kind !== 'coin' || Math.abs(current.y - (this.player.position.y + 1.25)) < 1.35;
+
+            if (!item.resolved && overlapsX && overlapsZ && overlapsY) {
                 item.resolved = true;
                 if (item.kind === 'coin') {
-                    if (item.lane === this.lane) {
-                        this.coins++;
-                        item.node.destroy();
-                    }
-                } else if (item.lane === this.lane) {
+                    this.coins++;
+                    item.node.destroy();
+                } else {
                     const jumped = item.kind === 'low' && this.jumpY > 1.1;
                     const slid = item.kind === 'barrier' && this.slideTimer > 0.12;
                     if (!jumped && !slid) this.finishRun();
                 }
             }
-            if (item.node.position.z > 14 || !item.node.isValid) {
+
+            if (current.z > 14 || !item.node.isValid) {
                 if (item.node.isValid) item.node.destroy();
                 this.objects.splice(i, 1);
             }
