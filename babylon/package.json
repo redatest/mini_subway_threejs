@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "predev": "node scripts/download-runner-model.mjs",
+    "prebuild": "node scripts/download-runner-model.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "^8.0.0",
