@@ -86,14 +86,14 @@ export class GameBootstrap extends Component {
 
     private createMaterials(): void {
         const colors: Record<string, Color> = {
-            asphalt: new Color(43, 55, 68), platform: new Color(91, 111, 124),
-            rail: new Color(190, 204, 211), sleeper: new Color(104, 75, 57),
-            concrete: new Color(217, 220, 211), orange: new Color(246, 112, 45),
-            skin: new Color(246, 194, 151), blue: new Color(35, 132, 188),
+            asphalt: new Color(28, 37, 50), platform: new Color(72, 88, 101),
+            rail: new Color(174, 190, 202), sleeper: new Color(83, 59, 48),
+            concrete: new Color(166, 181, 190), orange: new Color(245, 116, 48),
+            skin: new Color(246, 194, 151), blue: new Color(24, 83, 119),
             dark: new Color(33, 43, 55), yellow: new Color(255, 203, 45),
-            red: new Color(220, 67, 57), train: new Color(40, 132, 183),
-            glass: new Color(126, 202, 224), green: new Color(60, 167, 112),
-            white: new Color(245, 245, 235), neon: new Color(255, 161, 62),
+            red: new Color(220, 67, 57), train: new Color(22, 91, 132),
+            glass: new Color(77, 171, 195), green: new Color(60, 167, 112),
+            white: new Color(245, 245, 235), neon: new Color(255, 178, 67),
         };
         for (const [key, color] of Object.entries(colors)) {
             const material = new Material();
@@ -148,7 +148,7 @@ export class GameBootstrap extends Component {
         camera.near = 0.1;
         camera.far = 180;
         camera.visibility = Layers.Enum.DEFAULT;
-        camera.clearColor = new Color(122, 184, 220, 255);
+        camera.clearColor = new Color(48, 75, 101, 255);
 
         const sunNode = new Node('Sun');
         sunNode.parent = this.node;
@@ -178,7 +178,7 @@ export class GameBootstrap extends Component {
         for (let z = -92; z < 15; z += 13) {
             this.addShape(this.node, 'Station pillar L', 'box', new Vec3(-7.55, 3.1, z), new Vec3(0.62, 6.2, 0.62), 'concrete');
             this.addShape(this.node, 'Station pillar R', 'box', new Vec3(7.55, 3.1, z), new Vec3(0.62, 6.2, 0.62), 'concrete');
-            this.addShape(this.node, 'Roof crossbar', 'box', new Vec3(0, 6.25, z), new Vec3(15.7, 0.36, 0.65), 'blue');
+            this.addShape(this.node, 'Roof crossbar', 'box', new Vec3(0, 6.25, z), new Vec3(15.7, 0.24, 0.65), 'concrete');
             this.addShape(this.node, 'Station light', 'box', new Vec3(0, 5.95, z + 1), new Vec3(3.4, 0.08, 0.22), 'white');
             this.addShape(this.node, 'Route display', 'box', new Vec3(-5.9, 3.6, z + 1.5), new Vec3(1.4, 0.8, 0.16), 'blue');
             this.addShape(this.node, 'Bench seat', 'box', new Vec3(5.9, 0.85, z + 3.5), new Vec3(1.5, 0.18, 0.55), 'dark');
@@ -340,10 +340,12 @@ export class GameBootstrap extends Component {
     private spawnPattern(): void {
         const lane = Math.floor(Math.random() * 3);
         const roll = Math.random();
-        if (roll < 0.32) this.spawnObstacle(lane, 'low');
-        else if (roll < 0.57) this.spawnObstacle(lane, 'barrier');
-        else if (roll < 0.78) this.spawnObstacle(lane, 'train');
-        else for (let i = 0; i < 6; i++) this.spawnCoin(lane, -68 - i * 2.1);
+        // Favoriser les séquences de collecte et espacer les obstacles pour une jouabilité plus lisible.
+        if (roll < 0.42) {
+            for (let i = 0; i < 7; i++) this.spawnCoin(lane, -68 - i * 2.25);
+        } else if (roll < 0.68) this.spawnObstacle(lane, 'low');
+        else if (roll < 0.86) this.spawnObstacle(lane, 'barrier');
+        else this.spawnObstacle(lane, 'train');
 
         if (Math.random() > 0.5) {
             const other = (lane + 1 + Math.floor(Math.random() * 2)) % 3;
