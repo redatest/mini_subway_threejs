@@ -1,0 +1,227 @@
+import "./style.css";
+import {
+  Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
+  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode,
+  ShadowGenerator, Mesh, AbstractMesh, Animation, EasingFunction, CubicEase,
+} from "@babylonjs/core";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#renderCanvas")!;
+const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: true });
+const scene = new Scene(engine);
+scene.clearColor = new Color4(0.035, 0.065, 0.105, 1);
+scene.environmentIntensity = 0.8;
+scene.imageProcessingConfiguration.toneMappingEnabled = true;
+scene.imageProcessingConfiguration.exposure = 1.15;
+scene.imageProcessingConfiguration.contrast = 1.18;
+
+const camera = new FreeCamera("follow-camera", new Vector3(0, 6.4, 13.5), scene);
+camera.setTarget(new Vector3(0, 1.2, -10));
+camera.fov = 0.78;
+camera.minZ = 0.1;
+camera.maxZ = 220;
+scene.activeCamera = camera;
+
+const hemi = new HemisphericLight("ambient", new Vector3(0, 1, 0), scene);
+hemi.intensity = 0.72;
+hemi.groundColor = new Color3(0.12, 0.16, 0.23);
+const sun = new DirectionalLight("station-key", new Vector3(-0.35, -1, 0.5), scene);
+sun.position = new Vector3(-12, 22, 12);
+sun.intensity = 2.2;
+const shadows = new ShadowGenerator(2048, sun);
+shadows.useBlurExponentialShadowMap = true;
+shadows.blurKernel = 24;
+
+function pbr(name: string, color: Color3, metallic = 0, roughness = 0.7) {
+  const m = new PBRMaterial(name, scene);
+  m.albedoColor = color; m.metallic = metallic; m.roughness = roughness;
+  return m;
+}
+const mats = {
+  floor: pbr("track asphalt", new Color3(0.075,0.105,0.15), 0.12, 0.82),
+  concrete: pbr("warm concrete", new Color3(0.34,0.39,0.43), 0.05, 0.9),
+  metal: pbr("brushed steel", new Color3(0.48,0.57,0.65), 0.82, 0.28),
+  dark: pbr("rail dark", new Color3(0.025,0.04,0.065), 0.3, 0.55),
+  yellow: pbr("safety yellow", new Color3(1,0.68,0.08), 0.18, 0.35),
+  teal: pbr("station teal", new Color3(0.025,0.32,0.39), 0.25, 0.32),
+  orange: pbr("runner jacket", new Color3(1,0.24,0.055), 0.05, 0.42),
+  skin: pbr("skin", new Color3(0.76,0.48,0.3), 0, 0.65),
+  pants: pbr("navy fabric", new Color3(0.035,0.08,0.16), 0, 0.82),
+  white: pbr("porcelain", new Color3(0.82,0.88,0.92), 0.08, 0.28),
+  glass: pbr("blue glass", new Color3(0.025,0.28,0.43), 0.55, 0.16),
+  red: pbr("signal red", new Color3(0.8,0.045,0.035), 0.12, 0.42),
+  gold: pbr("coin gold", new Color3(1,0.62,0.035), 0.82, 0.2),
+  green: pbr("green accent", new Color3(0.02,0.65,0.42), 0.25, 0.3),
+};
+const shadowCasters: AbstractMesh[] = [];
+function box(name:string, pos:Vector3, size:Vector3, mat:PBRMaterial, parent?:TransformNode) {
+  const m = MeshBuilder.CreateBox(name,{width:size.x,height:size.y,depth:size.z},scene);
+  m.position.copyFrom(pos); m.material=mat; if(parent) m.parent=parent;
+  m.receiveShadows = true; shadows.addShadowCaster(m); shadowCasters.push(m); return m;
+}
+function cyl(name:string,pos:Vector3,diameter:number,height:number,mat:PBRMaterial,parent?:TransformNode) {
+  const m=MeshBuilder.CreateCylinder(name,{diameter,height,tessellation:24},scene);
+  m.position.copyFrom(pos);m.material=mat;if(parent)m.parent=parent;
+  shadows.addShadowCaster(m);shadowCasters.push(m);return m;
+}
+function sphere(name:string,pos:Vector3,diameter:number,mat:PBRMaterial,parent?:TransformNode) {
+  const m=MeshBuilder.CreateSphere(name,{diameter,segments:20},scene);
+  m.position.copyFrom(pos);m.material=mat;if(parent)m.parent=parent;
+  shadows.addShadowCaster(m);shadowCasters.push(m);return m;
+}
+
+// Long station corridor and three track beds.
+box("track foundation",new Vector3(0,-0.48,-48),new Vector3(10,0.65,125),mats.floor);
+box("left platform",new Vector3(-6.1,-0.12,-48),new Vector3(2.3,0.9,125),mats.concrete);
+box("right platform",new Vector3(6.1,-0.12,-48),new Vector3(2.3,0.9,125),mats.concrete);
+for (const x of [-4.9,4.9]) box("platform safety strip",new Vector3(x,0.36,-48),new Vector3(0.14,0.07,125),mats.yellow);
+const laneX=[-2.25,0,2.25];
+for(const x of laneX){
+  box("rail bed",new Vector3(x,-0.08,-48),new Vector3(1.95,0.22,125),mats.dark);
+  for(const dx of [-0.62,0.62]) box("steel rail",new Vector3(x+dx,0.12,-48),new Vector3(0.14,0.25,125),mats.metal);
+  for(let z=-108;z<15;z+=2.25) box("wood sleeper",new Vector3(x,0.035,z),new Vector3(1.58,0.13,0.34),mats.concrete);
+}
+// Repeating architectural portals, ceiling panels, lights and signage.
+for(let z=-100;z<18;z+=15){
+  for(const x of [-7.55,7.55]) box("station column",new Vector3(x,3.1,z),new Vector3(0.55,6.2,0.65),mats.concrete);
+  box("ceiling beam",new Vector3(0,6.25,z),new Vector3(15.6,0.42,0.75),mats.teal);
+  const lamp=box("light panel",new Vector3(0,6.0,z+1.2),new Vector3(3.2,0.07,0.35),mats.white);
+  const glow=new StandardMaterial("lamp glow",scene);glow.emissiveColor=new Color3(0.55,0.8,1);lamp.material=glow;
+  box("platform bench",new Vector3(6.0,0.75,z+4),new Vector3(1.5,0.18,0.55),mats.dark);
+  box("bench back",new Vector3(6.0,1.18,z+4.2),new Vector3(1.5,0.72,0.16),mats.teal);
+  box("route sign",new Vector3(-6.0,3.55,z+2),new Vector3(1.65,0.85,0.16),mats.dark);
+  box("route sign display",new Vector3(-6.0,3.58,z+1.9),new Vector3(1.25,0.42,0.05),mats.green);
+}
+// Decorative side walls with repeated inset panels.
+for(const side of [-1,1]){
+  box("station wall",new Vector3(side*8.45,2.7,-48),new Vector3(0.35,5.4,125),mats.dark);
+  for(let z=-96;z<12;z+=8){
+    box("wall inset",new Vector3(side*8.24,2.8,z),new Vector3(0.06,2.25,3.5),mats.teal);
+  }
+}
+
+// Stylized articulated runner.
+const player=new TransformNode("runner-root",scene);
+player.position.set(0,0,4.2);
+const torso=box("jacket",new Vector3(0,1.23,0),new Vector3(0.72,0.92,0.43),mats.orange,player);
+sphere("head",new Vector3(0,2.0,0),0.62,mats.skin,player);
+sphere("hair",new Vector3(0,2.22,-0.06),0.65,mats.pants,player);
+box("backpack",new Vector3(0,1.23,-0.32),new Vector3(0.58,0.68,0.25),mats.teal,player);
+const limbs:TransformNode[]=[];
+for(const side of [-1,1]){
+  const leg=new TransformNode("leg",scene);leg.parent=player;leg.position.set(side*0.2,0.78,0);limbs.push(leg);
+  box("trouser",new Vector3(0,-0.32,0),new Vector3(0.23,0.68,0.25),mats.pants,leg);
+  box("sneaker",new Vector3(0,-0.68,0.11),new Vector3(0.34,0.18,0.46),mats.white,leg);
+  const arm=new TransformNode("arm",scene);arm.parent=player;arm.position.set(side*0.48,1.52,0);limbs.push(arm);
+  box("sleeve",new Vector3(0,-0.31,0),new Vector3(0.25,0.65,0.27),mats.orange,arm);
+  sphere("hand",new Vector3(0,-0.68,0.02),0.22,mats.skin,arm);
+}
+const coins:Mesh[]=[];
+type Hazard={mesh:Mesh;kind:"crate"|"barrier"|"train";lane:number};
+const hazards:Hazard[]=[];
+function coin(lane:number,z:number){
+  const c=MeshBuilder.CreateTorus("gold coin",{diameter:0.78,thickness:0.16,tessellation:28},scene);
+  c.position.set(laneX[lane],1.45,z);c.rotation.x=Math.PI/2;c.material=mats.gold;
+  const star=MeshBuilder.CreateCylinder("coin center",{diameter:0.28,height:0.06,tessellation:6},scene);
+  star.parent=c;star.rotation.x=Math.PI/2;star.material=mats.yellow;
+  coins.push(c);
+}
+function hazard(lane:number,kind:Hazard["kind"]){
+  const x=laneX[lane];let h:Mesh;
+  if(kind==="crate"){
+    h=box("maintenance crate",new Vector3(x,0.85,-76),new Vector3(1.45,1.7,1.35),mats.red);
+    box("crate stripe",new Vector3(0,0,0.69),new Vector3(1.05,0.12,0.04),mats.yellow,h as unknown as TransformNode);
+  }else if(kind==="barrier"){
+    h=box("overhead barrier",new Vector3(x,1.82,-76),new Vector3(1.8,0.32,0.85),mats.yellow);
+    box("barrier leg",new Vector3(-0.72,-0.78,0),new Vector3(0.13,1.55,0.13),mats.red,h as unknown as TransformNode);
+    box("barrier leg",new Vector3(0.72,-0.78,0),new Vector3(0.13,1.55,0.13),mats.red,h as unknown as TransformNode);
+  }else{
+    h=box("metro train",new Vector3(x,1.95,-80),new Vector3(2.05,3.9,10.5),mats.teal);
+    box("train windshield",new Vector3(0,0.55,5.28),new Vector3(1.55,1.0,0.08),mats.glass,h as unknown as TransformNode);
+    box("train destination",new Vector3(0,1.42,5.3),new Vector3(0.9,0.24,0.06),mats.yellow,h as unknown as TransformNode);
+    box("train bumper",new Vector3(0,-1.65,5.28),new Vector3(1.8,0.22,0.12),mats.white,h as unknown as TransformNode);
+  }
+  hazards.push({mesh:h,kind,lane});
+}
+
+const ui=document.createElement("div");ui.id="game-ui";
+ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><strong id="distance">0 m</strong></div><div class="stat"><small>PIÈCES</small><strong id="coins">0</strong></div><div class="stat"><small>RECORD</small><strong id="best">0 m</strong></div></div><div id="message"><h1>MINI SUBWAY</h1><p>Appuie sur une touche ou glisse pour commencer</p></div><div id="hint">← → Changer de voie · ↑ Sauter · ↓ Glisser</div>';
+document.body.appendChild(ui);
+const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins")!,bestEl=ui.querySelector("#best")!,message=ui.querySelector("#message")!;
+let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);
+let lane=1,targetX=0,speed=17,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
+bestEl.textContent=best+" m";
+function updateUI(){distanceEl.textContent=Math.floor(score)+" m";coinsEl.textContent=String(coinCount);bestEl.textContent=best+" m";}
+function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");}
+function move(dir:number){lane=Math.max(0,Math.min(2,lane+dir));targetX=laneX[lane];}
+function jumpNow(){if(jump<=0.02&&slide<=0)jumpVelocity=9.4;}
+function slideNow(){if(jump<0.1)slide=0.85;}
+function restart(){
+  for(const c of coins)c.dispose();coins.length=0;
+  for(const h of hazards)h.mesh.dispose();hazards.length=0;
+  score=0;coinCount=0;speed=17;spawn=0.7;jump=0;jumpVelocity=0;slide=0;lane=1;targetX=0;player.position.set(0,0,4.2);
+  over=false;paused=false;started=true;message.setAttribute("hidden","");updateUI();
+}
+function finish(){over=true;best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
+window.addEventListener("keydown",e=>{
+  if(e.code==="Enter"&&over){restart();return;}
+  if(e.code==="Escape"&&started&&!over){paused=!paused;message.innerHTML=paused?'<h1>PAUSE</h1><p>Échap pour reprendre</p>':'';if(paused)message.removeAttribute("hidden");else message.setAttribute("hidden","");return;}
+  if(!started&&!over)begin();
+  if(over||paused)return;
+  if(e.code==="ArrowLeft"||e.code==="KeyA")move(-1);
+  if(e.code==="ArrowRight"||e.code==="KeyD")move(1);
+  if(e.code==="ArrowUp"||e.code==="Space"||e.code==="KeyW")jumpNow();
+  if(e.code==="ArrowDown"||e.code==="KeyS")slideNow();
+});
+let pointerX=0,pointerY=0;
+canvas.addEventListener("pointerdown",e=>{pointerX=e.clientX;pointerY=e.clientY;});
+canvas.addEventListener("pointerup",e=>{
+  const dx=e.clientX-pointerX,dy=e.clientY-pointerY;
+  if(over){restart();return;}if(!started){begin();return;}
+  if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;
+  if(Math.abs(dx)>Math.abs(dy))move(dx>0?1:-1);else if(dy<0)jumpNow();else slideNow();
+});
+
+let last=performance.now();
+engine.runRenderLoop(()=>{
+  const now=performance.now(),dt=Math.min((now-last)/1000,0.04);last=now;
+  if(started&&!over&&!paused){
+    elapsed+=dt;score+=speed*dt;speed=Math.min(29,17+score*0.0012);
+    player.position.x+=(targetX-player.position.x)*Math.min(1,dt*13);
+    if(jump>0||jumpVelocity>0){jumpVelocity-=24*dt;jump=Math.max(0,jump+jumpVelocity*dt);if(jump===0)jumpVelocity=0;}
+    slide=Math.max(0,slide-dt);player.position.y=jump;
+    torso.scaling.y=slide>0?0.55:1;torso.position.y=slide>0?0.85:1.23;
+    const run=Math.sin(elapsed*13)*(slide>0?0.08:0.58);
+    limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
+    camera.position.x+=(player.position.x*0.32-camera.position.x)*dt*2.2;
+    camera.setTarget(new Vector3(player.position.x*0.18,1.15,-10));
+    spawn-=dt;
+    if(spawn<=0){
+      const l=Math.floor(Math.random()*3),r=Math.random();
+      if(r<0.48){for(let i=0;i<7;i++)coin(l,-68-i*2.25);}
+      else hazard(l,r<0.68?"crate":r<0.86?"barrier":"train");
+      spawn=Math.max(0.95,1.45-score*0.000018);
+    }
+    for(let i=coins.length-1;i>=0;i--){
+      const c=coins[i];c.position.z+=speed*dt;c.rotation.y+=dt*3.5;
+      if(Math.abs(c.position.z-player.position.z)<1.35&&Math.abs(c.position.x-player.position.x)<1.1&&Math.abs(c.position.y-(1.45+jump))<1.55){
+        coinCount++;c.dispose();coins.splice(i,1);coinsEl.textContent=String(coinCount);
+      }else if(c.position.z>13){c.dispose();coins.splice(i,1);}
+    }
+    for(let i=hazards.length-1;i>=0;i--){
+      const h=hazards[i];h.mesh.position.z+=speed*dt;
+      const zHit=h.kind==="train"?5.25:0.95;
+      if(Math.abs(h.mesh.position.z-player.position.z)<zHit+0.2&&Math.abs(h.mesh.position.x-player.position.x)<1.25){
+        const cleared=(h.kind==="crate"&&jump>1.15)||(h.kind==="barrier"&&slide>0.12);
+        if(!cleared)finish();
+        h.mesh.dispose();hazards.splice(i,1);
+      }else if(h.mesh.position.z>15){h.mesh.dispose();hazards.splice(i,1);}
+    }
+    // Move sleepers and station modules to create a continuous runner illusion.
+    for(const m of scene.meshes){
+      if(m.name==="wood sleeper"){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
+    }
+    if(Math.floor(score)%10===0)updateUI();
+  }
+  scene.render();
+});
+window.addEventListener("resize",()=>engine.resize());
