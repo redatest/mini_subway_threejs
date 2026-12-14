@@ -250,8 +250,9 @@ engine.runRenderLoop(()=>{
     if(spawn<=0){spawnPattern();spawn=Math.max(0.92,1.5-score*0.000018);}
     for(let i=coins.length-1;i>=0;i--){
       const c=coins[i];c.position.z+=speed*dt;c.rotation.y+=dt*3.5;
-      if(Math.abs(c.position.z-player.position.z)<1.35&&Math.abs(c.position.x-player.position.x)<1.1&&Math.abs(c.position.y-(1.45+jump))<1.55){
-        coinCount++;c.dispose();coins.splice(i,1);coinsEl.textContent=String(coinCount);
+      if(magnetTime>0&&c.position.z>-12&&c.position.z<8){c.position.x+=(player.position.x-c.position.x)*Math.min(1,dt*5);c.position.y+=(1.45+jump-c.position.y)*Math.min(1,dt*4);}
+      if(Math.abs(c.position.z-player.position.z)<1.45&&Math.abs(c.position.x-player.position.x)<1.2&&Math.abs(c.position.y-(1.45+jump))<1.7){
+        coinCount++;combo++;c.dispose();coins.splice(i,1);coinsEl.textContent=String(coinCount);
       }else if(c.position.z>13){c.dispose();coins.splice(i,1);}
     }
     for(let i=hazards.length-1;i>=0;i--){
@@ -259,7 +260,7 @@ engine.runRenderLoop(()=>{
       const zHit=h.kind==="train"?5.25:0.95;
       if(Math.abs(h.mesh.position.z-player.position.z)<zHit+0.2&&Math.abs(h.mesh.position.x-player.position.x)<1.25){
         const cleared=(h.kind==="crate"&&jump>1.15)||(h.kind==="barrier"&&slide>0.12);
-        if(!cleared)finish();
+        if(!cleared){finish();if(over)return;}
         h.mesh.dispose();hazards.splice(i,1);
       }else if(h.mesh.position.z>15){h.mesh.dispose();hazards.splice(i,1);}
     }
@@ -270,14 +271,7 @@ engine.runRenderLoop(()=>{
         p.mesh.dispose();pickups.splice(i,1);
       }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
     }
-    // A magnetic pickup pulls nearby coins toward the runner.
-    for(let i=pickups.length-1;i>=0;i--){
-      const p=pickups[i];p.mesh.position.z+=speed*dt;p.mesh.rotation.z+=dt*2.4;
-      if(Math.abs(p.mesh.position.z-player.position.z)<1.55&&Math.abs(p.mesh.position.x-player.position.x)<1.25){
-        if(p.kind==="magnet")magnetTime=10;else shieldTime=8;
-        p.mesh.dispose();pickups.splice(i,1);
-      }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
-    }
+    // Magnetic coins are attracted in the pickup loop below.
     // Move sleepers and station modules to create a continuous runner illusion.
     for(const m of scene.meshes){
       if(m.name==="wood sleeper"){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
