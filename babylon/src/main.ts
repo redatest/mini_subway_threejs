@@ -7,7 +7,8 @@ import {
 } from "@babylonjs/core";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#renderCanvas")!;
-const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: true });
+const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: true, adaptToDeviceRatio: true });
+engine.setHardwareScalingLevel(Math.min(1.8, Math.max(1, window.devicePixelRatio / 1.5)));
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.035, 0.065, 0.105, 1);
 scene.environmentIntensity = 0.8;
@@ -124,9 +125,10 @@ let runnerState: RunnerState = "idle";
 let runnerModelReady = false;
 let runnerClips: AnimationGroup[] = [];
 let activeRunnerClip: AnimationGroup | null = null;
+let runnerVisualRoot: TransformNode | null = null;
 const runnerClipFor: Record<RunnerState, string[]> = {
   idle: ["Idle"], run: ["Running", "Run"], jump: ["Jump"],
-  slide: ["Sitting"], hit: ["No", "Punch"], dead: ["Death"],
+  slide: ["Sliding", "Slide", "Crouching", "Sitting"], hit: ["No", "Punch"], dead: ["Death"],
 };
 function setRunnerState(next: RunnerState) {
   runnerState = next;
@@ -156,6 +158,7 @@ async function loadRunnerModel() {
     modelRoot.position.set(0, 0, 0);
     modelRoot.rotation.y = Math.PI;
     modelRoot.scaling.setAll(0.585);
+    runnerVisualRoot = modelRoot;
     for (const mesh of imported.meshes) {
       if (mesh !== modelRoot) {
         mesh.receiveShadows = true;
@@ -196,6 +199,11 @@ function hazard(lane:number,kind:Hazard["kind"],z=-76){
     box("train windshield",new Vector3(0,0.55,5.28),new Vector3(1.55,1.0,0.08),mats.glass,h as unknown as TransformNode);
     box("train destination",new Vector3(0,1.42,5.3),new Vector3(0.9,0.24,0.06),mats.yellow,h as unknown as TransformNode);
     box("train bumper",new Vector3(0,-1.65,5.28),new Vector3(1.8,0.22,0.12),mats.white,h as unknown as TransformNode);
+    for (const side of [-1,1]) {
+      for (let wz=-3.5;wz<=2.5;wz+=2) box("train side window",new Vector3(side*1.04,0.75,wz),new Vector3(0.035,0.82,1.15),mats.glass,h as unknown as TransformNode);
+      box("train side stripe",new Vector3(side*1.04,-0.35,0),new Vector3(0.04,0.16,9.2),mats.yellow,h as unknown as TransformNode);
+    }
+    for (const hx of [-0.62,0.62]) sphere("train headlight",new Vector3(hx,-1.25,5.32),0.22,mats.white,h as unknown as TransformNode);
   }
   hazards.push({mesh:h,kind,lane});
 }
@@ -250,29 +258,49 @@ function spawnPattern(){
 }
 
 const ui=document.createElement("div");ui.id="game-ui";
-ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><strong id="distance">0 m</strong></div><div class="stat"><small>PIÈCES</small><strong id="coins">0</strong></div><div class="stat"><small>RECORD</small><strong id="best">0 m</strong></div></div><div id="message"><h1>MINI SUBWAY</h1><p>Appuie sur une touche ou glisse pour commencer</p></div><div id="powerup" hidden></div><div id="hint">← → Changer de voie · ↑ Sauter · ↓ Glisser</div>';
+ui.innerHTML='<div class="topbar"><div class="stat"><small>DISTANCE</small><strong id="distance">0 m</strong></div><div class="stat"><small>PIÈCES</small><strong id="coins">0</strong></div><div class="stat"><small>RECORD</small><strong id="best">0 m</strong></div><button id="pause-action" class="ui-button" data-action="pause" aria-label="Pause">Ⅱ</button></div><div id="message"><h1>MINI SUBWAY</h1><p>Appuie sur une touche ou utilise les commandes pour commencer</p><button class="primary-button" data-action="start">JOUER</button></div><div id="powerup" hidden></div><div id="hint">← → Changer de voie · ↑ Sauter · ↓ Glisser</div><div id="mobile-controls"><button data-action="left" aria-label="Gauche">←</button><button data-action="jump" aria-label="Sauter">↑</button><button data-action="slide" aria-label="Glisser">↓</button><button data-action="right" aria-label="Droite">→</button></div>';
 document.body.appendChild(ui);
-const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins")!,bestEl=ui.querySelector("#best")!,message=ui.querySelector("#message")!;
+const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins")!,bestEl=ui.querySelector("#best")!,message=ui.querySelector("#message")!,powerupEl=ui.querySelector("#powerup")!;
 let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);
 let shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0,hitTime=0;
 let lane=1,targetX=0,speed=18,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
 bestEl.textContent=best+" m";
 function updateUI(){distanceEl.textContent=Math.floor(score)+" m";coinsEl.textContent=String(coinCount);bestEl.textContent=best+" m";}
-function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");setRunnerState("run");}
+let audioContext: AudioContext | null = null;
+let ambientGain: GainNode | null = null;
+let coinSoundCooldown = 0;
+function audio(){if(!audioContext) audioContext = new AudioContext(); if(audioContext.state==="suspended") void audioContext.resume(); return audioContext;}
+function tone(frequency:number,duration=0.12,wave:OscillatorType="sine",volume=0.045,slideTo?:number){
+  try { const ctx=audio(),osc=ctx.createOscillator(),gain=ctx.createGain(); osc.type=wave;osc.frequency.setValueAtTime(frequency,ctx.currentTime);if(slideTo)osc.frequency.exponentialRampToValueAtTime(Math.max(1,slideTo),ctx.currentTime+duration);gain.gain.setValueAtTime(volume,ctx.currentTime);gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+duration); } catch {}
+}
+function sfx(kind:"coin"|"jump"|"slide"|"hit"|"power"|"start"|"crash"){
+  if(kind==="coin")tone(880,0.09,"sine",0.035,1320);
+  else if(kind==="jump")tone(260,0.2,"triangle",0.045,620);
+  else if(kind==="slide")tone(180,0.16,"sawtooth",0.018,90);
+  else if(kind==="hit")tone(130,0.3,"square",0.055,55);
+  else if(kind==="power"){tone(440,0.22,"sine",0.05,880);tone(660,0.28,"triangle",0.035,1320);}
+  else if(kind==="start")tone(330,0.28,"triangle",0.04,660);
+  else tone(220,0.5,"sawtooth",0.055,45);
+}
+function startAmbience(){try{const ctx=audio();if(ambientGain)return;const osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type="triangle";osc.frequency.value=58;filter.type="lowpass";filter.frequency.value=120;gain.gain.value=0.012;osc.connect(filter);filter.connect(gain);gain.connect(ctx.destination);osc.start();ambientGain=gain;}catch{}}
+function stopAmbience(){if(ambientGain){ambientGain.gain.setTargetAtTime(0, audioContext?.currentTime??0,0.15);ambientGain=null;}}
+function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");setRunnerState("run");sfx("start");startAmbience();}
 function move(dir:number){lane=Math.max(0,Math.min(2,lane+dir));targetX=laneX[lane];}
-function jumpNow(){if(jump<=0.02&&slide<=0){jumpVelocity=10.2;setRunnerState("jump");}}
-function slideNow(){if(jump<0.1){slide=0.95;setRunnerState("slide");}}
+function jumpNow(){if(jump<=0.02&&slide<=0){jumpVelocity=10.2;setRunnerState("jump");sfx("jump");}}
+function slideNow(){if(jump<0.1){slide=0.95;setRunnerState("slide");sfx("slide");}}
 function restart(){
+  stopAmbience();powerupEl.setAttribute("hidden","");
   for(const c of coins)c.dispose();coins.length=0;
   for(const h of hazards)h.mesh.dispose();hazards.length=0;
   score=0;coinCount=0;speed=18;spawn=1.1;jump=0;jumpVelocity=0;slide=0;shieldTime=0;magnetTime=0;combo=0;lane=1;targetX=0;player.position.set(0,0,4.2);
   for(const p of pickups)p.mesh.dispose();pickups.length=0;
-  over=false;paused=false;started=true;message.setAttribute("hidden","");updateUI();
+  over=false;paused=false;started=true;message.setAttribute("hidden","");sfx("start");startAmbience();updateUI();
 }
-function finish(){if(shieldTime>0){shieldTime=0;shake=0.35;hitTime=0.7;setRunnerState("hit");return;}over=true;setRunnerState("dead");best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces<br>Appuie sur Entrée pour recommencer</p>';updateUI();}
+function finish(){if(shieldTime>0){shieldTime=0;shake=0.35;hitTime=0.7;setRunnerState("hit");sfx("hit");return;}over=true;stopAmbience();sfx("crash");setRunnerState("dead");best=Math.max(best,Math.floor(score));localStorage.setItem("mini-subway-babylon-best",String(best));message.removeAttribute("hidden");message.innerHTML='<h1>COURSE TERMINÉE</h1><p>'+Math.floor(score)+' m · '+coinCount+' pièces</p><button class="primary-button" data-action="restart">REJOUER</button>';updateUI();}
+ui.addEventListener("click",e=>{const target=e.target as HTMLElement;const action=target.dataset.action;if(!action)return;if(action==="start"){begin();return;}if(action==="restart"){restart();return;}if(action==="pause"){if(started&&!over){paused=!paused;if(paused){stopAmbience();message.innerHTML='<h1>PAUSE</h1><p>Appuie sur Ⅱ pour reprendre</p>';message.removeAttribute("hidden");}else{message.setAttribute("hidden","");startAmbience();}return;}}if(!started&&!over)begin();if(over||paused)return;if(action==="left")move(-1);if(action==="right")move(1);if(action==="jump")jumpNow();if(action==="slide")slideNow();});
 window.addEventListener("keydown",e=>{
   if(e.code==="Enter"&&over){restart();return;}
-  if(e.code==="Escape"&&started&&!over){paused=!paused;message.innerHTML=paused?'<h1>PAUSE</h1><p>Échap pour reprendre</p>':'';if(paused)message.removeAttribute("hidden");else message.setAttribute("hidden","");return;}
+  if(e.code==="Escape"&&started&&!over){paused=!paused;if(paused){stopAmbience();message.innerHTML='<h1>PAUSE</h1><p>Échap pour reprendre</p>';message.removeAttribute("hidden");}else{message.setAttribute("hidden","");startAmbience();}return;}
   if(!started&&!over)begin();
   if(over||paused)return;
   if(e.code==="ArrowLeft"||e.code==="KeyA")move(-1);
@@ -289,11 +317,14 @@ canvas.addEventListener("pointerup",e=>{
   if(Math.abs(dx)>Math.abs(dy))move(dx>0?1:-1);else if(dy<0)jumpNow();else slideNow();
 });
 
+type FxParticle={mesh:Mesh;velocity:Vector3;life:number};
+const fxParticles:FxParticle[]=[];
+function burst(position:Vector3,material:PBRMaterial,count=8){for(let i=0;i<count;i++){const m=MeshBuilder.CreateSphere("fx-particle",{diameter:0.09+Math.random()*0.09,segments:6},scene);m.position.copyFrom(position);m.material=material;fxParticles.push({mesh:m,velocity:new Vector3((Math.random()-0.5)*4,Math.random()*4+0.8,(Math.random()-0.5)*2),life:0.35+Math.random()*0.35});}}
 let last=performance.now();
 engine.runRenderLoop(()=>{
   const now=performance.now(),dt=Math.min((now-last)/1000,0.04);last=now;
   if(started&&!over&&!paused){
-    elapsed+=dt;score+=speed*dt;speed=Math.min(34,18+score*0.00165);
+    elapsed+=dt;score+=speed*dt;speed=Math.min(34,18+score*0.00165);coinSoundCooldown=Math.max(0,coinSoundCooldown-dt);
     shieldTime=Math.max(0,shieldTime-dt);magnetTime=Math.max(0,magnetTime-dt);shake=Math.max(0,shake-dt);
     player.position.x+=(targetX-player.position.x)*Math.min(1,dt*13);
     if(jump>0||jumpVelocity>0){jumpVelocity-=24*dt;jump=Math.max(0,jump+jumpVelocity*dt);if(jump===0)jumpVelocity=0;}
@@ -302,6 +333,11 @@ engine.runRenderLoop(()=>{
       player.scaling.y=slide>0?0.55:1;torso.scaling.y=1;torso.position.y=1.23;
       const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
       limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
+    } else if (runnerVisualRoot) {
+      const crouch=slide>0?0.62:1;
+      runnerVisualRoot.scaling.y+=(0.585*crouch-runnerVisualRoot.scaling.y)*Math.min(1,dt*16);
+      const crouchY=slide>0?-0.2:0;
+      runnerVisualRoot.position.y+=(crouchY-runnerVisualRoot.position.y)*Math.min(1,dt*16);
     }
     if (hitTime>0) { hitTime=Math.max(0,hitTime-dt); if(hitTime===0 && !over) setRunnerState("run"); }
     if (runnerState==="jump" && jump===0) setRunnerState("run");
@@ -314,7 +350,7 @@ engine.runRenderLoop(()=>{
       const c=coins[i];c.position.z+=speed*dt;c.rotation.y+=dt*3.5;
       if(magnetTime>0&&c.position.z>-12&&c.position.z<8){c.position.x+=(player.position.x-c.position.x)*Math.min(1,dt*5);c.position.y+=(1.45+jump-c.position.y)*Math.min(1,dt*4);}
       if(Math.abs(c.position.z-player.position.z)<1.45&&Math.abs(c.position.x-player.position.x)<1.2&&Math.abs(c.position.y-(1.45+jump))<1.7){
-        coinCount++;combo++;c.dispose();coins.splice(i,1);coinsEl.textContent=String(coinCount);
+        coinCount++;combo++;burst(c.position.clone(),mats.yellow,5);if(coinSoundCooldown<=0){sfx("coin");coinSoundCooldown=0.07;}c.dispose();coins.splice(i,1);coinsEl.textContent=String(coinCount);
       }else if(c.position.z>13){c.dispose();coins.splice(i,1);}
     }
     for(let i=hazards.length-1;i>=0;i--){
@@ -330,6 +366,7 @@ engine.runRenderLoop(()=>{
       const p=pickups[i];p.mesh.position.z+=speed*dt;p.mesh.rotation.z+=dt*2.4;
       if(Math.abs(p.mesh.position.z-player.position.z)<1.55&&Math.abs(p.mesh.position.x-player.position.x)<1.25){
         if(p.kind==="magnet")magnetTime=10;else shieldTime=8;
+        burst(p.mesh.position.clone(),mats.green,14);sfx("power");
         p.mesh.dispose();pickups.splice(i,1);
       }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
     }
@@ -344,10 +381,11 @@ engine.runRenderLoop(()=>{
       }
     }
     if(Math.floor(score)%5===0)updateUI();
-    if(shieldTime>0)message.innerHTML="<h1>HOVERBOARD</h1><p>Protection : "+Math.ceil(shieldTime)+" s</p>";
-    else if(magnetTime>0)message.innerHTML="<h1>AIMANT</h1><p>Attire les pièces : "+Math.ceil(magnetTime)+" s</p>";
-    else if(!over&&message.innerHTML.includes("HOVERBOARD")||message.innerHTML.includes("AIMANT"))message.setAttribute("hidden","");
+    if(shieldTime>0){powerupEl.textContent="HOVERBOARD · "+Math.ceil(shieldTime)+" s";powerupEl.removeAttribute("hidden");}
+    else if(magnetTime>0){powerupEl.textContent="AIMANT · "+Math.ceil(magnetTime)+" s";powerupEl.removeAttribute("hidden");}
+    else powerupEl.setAttribute("hidden","");
   }
+  for(let i=fxParticles.length-1;i>=0;i--){const p=fxParticles[i];p.life-=dt;p.mesh.position.addInPlace(p.velocity.scale(dt));p.velocity.y-=8*dt;p.mesh.scaling.scaleInPlace(Math.max(0.01,1-dt*2));if(p.life<=0){p.mesh.dispose();fxParticles.splice(i,1);}}
   if(shake>0){camera.position.x+=(Math.random()-0.5)*shake*0.7;}
   scene.render();
 });
