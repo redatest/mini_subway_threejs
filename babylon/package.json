@@ -15,7 +15,8 @@
     "@babylonjs/core": "^8.0.0",
     "@babylonjs/gui": "^8.0.0",
     "@babylonjs/loaders": "^8.0.0",
-    "@capacitor/core": "^7.0.0"
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/android": "^7.0.0"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
