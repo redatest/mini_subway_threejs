@@ -14,8 +14,8 @@ scene.imageProcessingConfiguration.toneMappingEnabled = true;
 scene.imageProcessingConfiguration.exposure = 1.15;
 scene.imageProcessingConfiguration.contrast = 1.18;
 
-const camera = new FreeCamera("follow-camera", new Vector3(0, 6.4, 13.5), scene);
-camera.setTarget(new Vector3(0, 1.2, -10));
+const camera = new FreeCamera("follow-camera", new Vector3(0, 5.0, 13.5), scene);
+camera.setTarget(new Vector3(0, 1.45, -10));
 camera.fov = 0.78;
 camera.minZ = 0.1;
 camera.maxZ = 220;
@@ -245,7 +245,7 @@ engine.runRenderLoop(()=>{
     const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
     limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
     camera.position.x+=(player.position.x*0.32-camera.position.x)*dt*2.2;
-    camera.setTarget(new Vector3(player.position.x*0.18,1.15,-10));
+    camera.setTarget(new Vector3(player.position.x*0.18,1.4,-10));
     spawn-=dt;
     if(spawn<=0){spawnPattern();spawn=Math.max(0.92,1.5-score*0.000018);}
     for(let i=coins.length-1;i>=0;i--){
