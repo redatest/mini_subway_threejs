@@ -241,7 +241,7 @@ engine.runRenderLoop(()=>{
     player.position.x+=(targetX-player.position.x)*Math.min(1,dt*13);
     if(jump>0||jumpVelocity>0){jumpVelocity-=24*dt;jump=Math.max(0,jump+jumpVelocity*dt);if(jump===0)jumpVelocity=0;}
     slide=Math.max(0,slide-dt);player.position.y=jump;
-    torso.scaling.y=slide>0?0.55:1;torso.position.y=slide>0?0.85:1.23;
+    player.scaling.y=slide>0?0.55:1;torso.scaling.y=1;torso.position.y=1.23;
     const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
     limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
     camera.position.x+=(player.position.x*0.32-camera.position.x)*dt*2.2;
@@ -275,6 +275,11 @@ engine.runRenderLoop(()=>{
     // Move sleepers and station modules to create a continuous runner illusion.
     for(const m of scene.meshes){
       if(m.name==="wood sleeper"){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
+      else if(["station column","ceiling beam","light panel","platform bench","bench back","route sign","route sign display"].includes(m.name)){
+        m.position.z+=speed*dt;if(m.position.z>15)m.position.z=-100;
+      }else if(m.name==="wall inset"){
+        m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-96;
+      }
     }
     if(Math.floor(score)%5===0)updateUI();
     if(shieldTime>0)message.innerHTML="<h1>HOVERBOARD</h1><p>Protection : "+Math.ceil(shieldTime)+" s</p>";
