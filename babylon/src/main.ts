@@ -3,7 +3,7 @@ import "@babylonjs/loaders/glTF";
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
   FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode, Quaternion, DynamicTexture, Texture,
-  ShadowGenerator, Mesh, AbstractMesh, Animation, AnimationGroup, SceneLoader, EasingFunction, CubicEase,
+  ShadowGenerator, Mesh, AbstractMesh, Animation, AnimationGroup, SceneLoader, EasingFunction, CubicEase, PointLight, GlowLayer,
 } from "@babylonjs/core";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#renderCanvas")!;
@@ -37,7 +37,21 @@ sun.intensity = 2.2;
 const shadows = new ShadowGenerator(isMobile ? 1024 : 2048, sun);
 shadows.useBlurExponentialShadowMap = !isMobile;
 shadows.blurKernel = isMobile ? 8 : 16;
-shadows.darkness = 0.28;
+shadows.darkness = 0.22;
+
+// Éclairage multi-sources et bloom doux : les surfaces métalliques et les néons
+// prennent du volume sans imposer de post-traitement lourd sur mobile.
+const glowLayer = new GlowLayer("station-bloom", scene, { blurKernelSize: isMobile ? 16 : 48 });
+glowLayer.intensity = isMobile ? 0.38 : 0.58;
+const stationLights: PointLight[] = [];
+for (let i = 0; i < 7; i++) {
+  const light = new PointLight("ceiling-light-" + i, new Vector3(0, 5.55, 8 - i * 17), scene);
+  light.diffuse = new Color3(0.64, 0.82, 1);
+  light.specular = new Color3(0.8, 0.9, 1);
+  light.intensity = isMobile ? 0.42 : 0.62;
+  light.range = 25;
+  stationLights.push(light);
+}
 
 function pbr(name: string, color: Color3, metallic = 0, roughness = 0.7) {
   const m = new PBRMaterial(name, scene);
@@ -150,6 +164,35 @@ const mats = {
   gold: pbr("coin gold", new Color3(1,0.62,0.035), 0.82, 0.2),
   green: pbr("green accent", new Color3(0.02,0.65,0.42), 0.25, 0.3),
 };
+
+// Matériaux émissifs dédiés aux sources lumineuses et aux détails du métro.
+const neonCyan = new StandardMaterial("neon cyan", scene);
+neonCyan.emissiveColor = new Color3(0.08, 0.72, 1);
+neonCyan.disableLighting = true;
+const neonAmber = new StandardMaterial("neon amber", scene);
+neonAmber.emissiveColor = new Color3(1, 0.42, 0.06);
+neonAmber.disableLighting = true;
+const headlampMaterial = new StandardMaterial("train LED headlamps", scene);
+headlampMaterial.diffuseColor = new Color3(0.8, 0.95, 1);
+headlampMaterial.emissiveColor = new Color3(0.75, 0.9, 1);
+headlampMaterial.disableLighting = true;
+
+function createWayfindingTexture() {
+  const texture = new DynamicTexture("metro-wayfinding", { width: 512, height: 256 }, scene, false, Texture.TRILINEAR_SAMPLINGMODE);
+  const ctx = texture.getContext();
+  ctx.fillStyle = "#071a2a"; ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = "#04b8e8"; ctx.fillRect(0, 0, 512, 15);
+  ctx.fillStyle = "#ffffff"; ctx.font = "bold 38px Arial"; ctx.fillText("METRO  •  LIGNE 04", 28, 82);
+  ctx.fillStyle = "#ffc247"; ctx.font = "bold 54px Arial"; ctx.fillText("QUAI  02", 28, 160);
+  ctx.fillStyle = "#9bc8dc"; ctx.font = "22px Arial"; ctx.fillText("CENTRE  →  GARE", 30, 211);
+  texture.update(false);
+  const material = new StandardMaterial("wayfinding illuminated", scene);
+  material.diffuseTexture = texture; material.emissiveTexture = texture;
+  material.disableLighting = true;
+  return material;
+}
+const wayfindingMaterial = createWayfindingTexture();
+
 // Affectation des cartes de surface aux matériaux principaux de la station.
 applySurface(mats.floor, "track-asphalt", "asphalt", 3, 34, 0.42);
 applySurface(mats.concrete, "station-concrete", "concrete", 3, 3, 0.34);
@@ -192,7 +235,15 @@ for(let z=-100;z<18;z+=15){
   for(const x of [-7.55,7.55]) box("station column",new Vector3(x,3.1,z),new Vector3(0.55,6.2,0.65),mats.concrete);
   box("ceiling beam",new Vector3(0,6.25,z),new Vector3(15.6,0.42,0.75),mats.teal);
   const lamp=box("light panel",new Vector3(0,6.0,z+1.2),new Vector3(3.2,0.07,0.35),mats.white);
-  const glow=new StandardMaterial("lamp glow",scene);glow.emissiveColor=new Color3(0.55,0.8,1);lamp.material=glow;
+  lamp.material=neonCyan;
+  box("ceiling neon left",new Vector3(-5.8,5.82,z+1.2),new Vector3(2.4,0.045,0.09),neonCyan);
+  box("ceiling neon right",new Vector3(5.8,5.82,z+1.2),new Vector3(2.4,0.045,0.09),neonCyan);
+  box("column LED left",new Vector3(-7.22,3.1,z+0.34),new Vector3(0.055,4.8,0.08),neonAmber);
+  box("column LED right",new Vector3(7.22,3.1,z+0.34),new Vector3(0.055,4.8,0.08),neonAmber);
+  const wayfinding=MeshBuilder.CreatePlane("station-wayfinding",{width:1.35,height:0.68},scene);
+  wayfinding.position.set(-5.72,3.58,z+1.92); wayfinding.rotation.y=Math.PI/2; wayfinding.material=wayfindingMaterial;
+  const wayfindingRight=wayfinding.clone("station-wayfinding");
+  wayfindingRight.position.x=5.72; wayfindingRight.rotation.y=-Math.PI/2;
   box("platform bench",new Vector3(6.0,0.75,z+4),new Vector3(1.5,0.18,0.55),mats.dark);
   box("bench back",new Vector3(6.0,1.18,z+4.2),new Vector3(1.5,0.72,0.16),mats.teal);
   box("route sign",new Vector3(-6.0,3.55,z+2),new Vector3(1.65,0.85,0.16),mats.dark);
@@ -208,7 +259,7 @@ for(const side of [-1,1]){
 
 // Cache des éléments statiques recyclés : évite de parcourir toute la scène à chaque frame.
 const scrollingSleepers = scene.meshes.filter(m => m.name === "wood sleeper");
-const scrollingPortals = scene.meshes.filter(m => ["station column","ceiling beam","light panel","platform bench","bench back","route sign","route sign display"].includes(m.name));
+const scrollingPortals = scene.meshes.filter(m => ["station column","ceiling beam","light panel","ceiling neon left","ceiling neon right","column LED left","column LED right","platform bench","bench back","route sign","route sign display","station-wayfinding"].includes(m.name));
 const scrollingWallInsets = scene.meshes.filter(m => m.name === "wall inset");
 
 // Stylized articulated runner.
@@ -368,7 +419,13 @@ function hazard(lane:number,kind:Hazard["kind"],z=-76){
       for (let wz=-3.5;wz<=2.5;wz+=2) box("train side window",new Vector3(side*1.04,0.75,wz),new Vector3(0.035,0.82,1.15),mats.glass,h as unknown as TransformNode);
       box("train side stripe",new Vector3(side*1.04,-0.35,0),new Vector3(0.04,0.16,9.2),mats.yellow,h as unknown as TransformNode);
     }
-    for (const hx of [-0.62,0.62]) sphere("train headlight",new Vector3(hx,-1.25,5.32),0.22,mats.white,h as unknown as TransformNode);
+    for (const hx of [-0.62,0.62]) {
+      sphere("train headlight",new Vector3(hx,-1.25,5.32),0.24,headlampMaterial as unknown as PBRMaterial,h as unknown as TransformNode);
+      cyl("train headlight bezel",new Vector3(hx,-1.25,5.27),0.34,0.08,mats.metal,h as unknown as TransformNode);
+    }
+    box("train roof equipment",new Vector3(0,2.02,-0.1),new Vector3(1.25,0.18,5.8),mats.dark,h as unknown as TransformNode);
+    box("train front lower grille",new Vector3(0,-1.18,5.31),new Vector3(0.82,0.34,0.07),mats.dark,h as unknown as TransformNode);
+    for (const gx of [-0.28,-0.09,0.09,0.28]) box("train grille slat",new Vector3(gx,-1.18,5.36),new Vector3(0.035,0.24,0.025),mats.metal,h as unknown as TransformNode);
   }
   hazards.push({mesh:h,kind,lane});
 }
