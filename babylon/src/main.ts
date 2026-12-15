@@ -2,7 +2,7 @@ import "./style.css";
 import "@babylonjs/loaders/glTF";
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode,
+  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode, Quaternion,
   ShadowGenerator, Mesh, AbstractMesh, Animation, AnimationGroup, SceneLoader, EasingFunction, CubicEase,
 } from "@babylonjs/core";
 
@@ -107,6 +107,11 @@ for(const side of [-1,1]){
   }
 }
 
+// Cache des éléments statiques recyclés : évite de parcourir toute la scène à chaque frame.
+const scrollingSleepers = scene.meshes.filter(m => m.name === "wood sleeper");
+const scrollingPortals = scene.meshes.filter(m => ["station column","ceiling beam","light panel","platform bench","bench back","route sign","route sign display"].includes(m.name));
+const scrollingWallInsets = scene.meshes.filter(m => m.name === "wall inset");
+
 // Stylized articulated runner.
 const player=new TransformNode("runner-root",scene);
 player.position.set(0,0,4.2);
@@ -132,6 +137,8 @@ let runnerModelReady = false;
 let runnerClips: AnimationGroup[] = [];
 let activeRunnerClip: AnimationGroup | null = null;
 let runnerVisualRoot: TransformNode | null = null;
+let runnerSlideClip: AnimationGroup | null = null;
+let runnerSlideBoneCount = 0;
 const runnerClipFor: Record<RunnerState, string[]> = {
   idle: ["Idle"], run: ["Running", "Run"], jump: ["Jump"],
   slide: [], hit: ["No", "Punch"], dead: ["Death"],
@@ -142,8 +149,14 @@ function setRunnerState(next: RunnerState) {
   if (next === "slide") {
     activeRunnerClip?.stop();
     activeRunnerClip = null;
+    if (runnerSlideClip) {
+      runnerSlideClip.stop();
+      runnerSlideClip.reset();
+      runnerSlideClip.start(false, 1);
+    }
     return;
   }
+  runnerSlideClip?.stop();
   const names = runnerClipFor[next].map(v => v.toLowerCase());
   const clip = runnerClips.find(g => names.includes(g.name.toLowerCase()))
     ?? (next === "hit" ? runnerClips.find(g => g.name.toLowerCase().includes("punch")) : null)
@@ -176,6 +189,40 @@ async function loadRunnerModel() {
       }
     }
     runnerClips = imported.animationGroups;
+    // Construire un vrai clip articulé de glissade sur le squelette du robot.
+    // Les os sont détectés par convention de nom pour rester tolérant au format GLB.
+    const rigNodes = imported.skeletons.flatMap(sk => sk.bones.map(bone => ({
+      name: bone.name.toLowerCase().replace(/[^a-z0-9]/g, ""),
+      node: bone.getTransformNode(),
+    }))).filter(entry => entry.node !== null) as {name:string;node:TransformNode}[];
+    const usedNodes = new Set<TransformNode>();
+    const slideGroup = new AnimationGroup("RobotExpressive-Slide", scene);
+    const addBonePose = (pattern:RegExp, angle:number, role:string) => {
+      const entry = rigNodes.find(item => pattern.test(item.name) && !usedNodes.has(item.node));
+      if (!entry) return;
+      usedNodes.add(entry.node);
+      const node = entry.node;
+      if (!node.rotationQuaternion) node.rotationQuaternion = Quaternion.FromEulerVector(node.rotation);
+      const rest = node.rotationQuaternion.clone();
+      const target = rest.multiply(Quaternion.RotationAxis(Vector3.Right(), angle));
+      const animation = new Animation("slide-"+role, "rotationQuaternion", 30, Animation.ANIMATIONTYPE_QUATERNION, Animation.ANIMATIONLOOPMODE_CONSTANT);
+      animation.setKeys([
+        {frame:0,value:rest},
+        {frame:6,value:target},
+        {frame:20,value:target},
+        {frame:28,value:rest},
+      ]);
+      slideGroup.addTargetedAnimation(animation,node);
+      runnerSlideBoneCount++;
+    };
+    addBonePose(/^(mixamorig)?hips$|pelvis/, -0.22, "pelvis");
+    addBonePose(/spine1$|spine$|chest/, -0.48, "spine");
+    addBonePose(/leftupleg$|rightupleg$|leftthigh$|rightthigh$/, 0.92, "thigh");
+    addBonePose(/leftleg$|rightleg$|leftcalf$|rightcalf$/, -1.12, "knee");
+    addBonePose(/leftarm$|rightarm$/, 0.62, "arm");
+    addBonePose(/leftforearm$|rightforearm$/, 0.34, "forearm");
+    if (runnerSlideBoneCount > 0) runnerSlideClip = slideGroup;
+    else slideGroup.dispose();
     runnerModelReady = true;
     for (const mesh of fallbackRunnerMeshes) mesh.dispose(false, true);
     setRunnerState(runnerState);
@@ -286,6 +333,7 @@ const distanceEl=ui.querySelector("#distance")!,coinsEl=ui.querySelector("#coins
 let started=false,over=false,paused=false,score=0,coinCount=0,best=Number(localStorage.getItem("mini-subway-babylon-best")||0);
 let shieldTime=0,magnetTime=0,combo=0,lastCoinAt=0,shake=0,hitTime=0;
 let lane=1,targetX=0,speed=18,elapsed=0,spawn=1,jump=0,jumpVelocity=0,slide=0;
+let lastHudMeter=-1;
 bestEl.textContent=best+" m";
 function updateUI(){distanceEl.textContent=Math.floor(score)+" m";coinsEl.textContent=String(coinCount);bestEl.textContent=best+" m";}
 let audioContext: AudioContext | null = null;
@@ -351,7 +399,8 @@ function restart(){
   stopAmbience();powerupEl.setAttribute("hidden","");
   for(const c of coins)c.dispose();coins.length=0;
   for(const h of hazards)h.mesh.dispose();hazards.length=0;
-  score=0;coinCount=0;speed=18;spawn=1.1;jump=0;jumpVelocity=0;slide=0;shieldTime=0;magnetTime=0;combo=0;lane=1;targetX=0;player.position.set(0,0,4.2);
+  score=0;coinCount=0;speed=18;spawn=1.1;jump=0;jumpVelocity=0;slide=0;shieldTime=0;magnetTime=0;combo=0;lane=1;targetX=0;lastHudMeter=-1;player.position.set(0,0,4.2);
+  runnerSlideClip?.stop();runnerVisualRoot?.rotation.set(0,0,0);if(runnerVisualRoot)runnerVisualRoot.position.y=0;setRunnerState("run");
   for(const p of pickups)p.mesh.dispose();pickups.length=0;
   over=false;paused=false;started=true;message.setAttribute("hidden","");sfx("start");startAmbience();updateUI();
 }
@@ -378,7 +427,7 @@ canvas.addEventListener("pointerup",e=>{
 
 type FxParticle={mesh:Mesh;velocity:Vector3;life:number};
 const fxParticles:FxParticle[]=[];
-function burst(position:Vector3,material:PBRMaterial,count=8){if(fxParticles.length>90)return;for(let i=0;i<Math.min(count,90-fxParticles.length);i++){const m=MeshBuilder.CreateSphere("fx-particle",{diameter:0.09+Math.random()*0.09,segments:6},scene);m.position.copyFrom(position);m.material=material;fxParticles.push({mesh:m,velocity:new Vector3((Math.random()-0.5)*4,Math.random()*4+0.8,(Math.random()-0.5)*2),life:0.35+Math.random()*0.35});}}
+function burst(position:Vector3,material:PBRMaterial,count=8){const particleLimit=isMobile?48:90;if(fxParticles.length>=particleLimit)return;for(let i=0;i<Math.min(count,particleLimit-fxParticles.length);i++){const m=MeshBuilder.CreateSphere("fx-particle",{diameter:0.09+Math.random()*0.09,segments:6},scene);m.position.copyFrom(position);m.material=material;fxParticles.push({mesh:m,velocity:new Vector3((Math.random()-0.5)*4,Math.random()*4+0.8,(Math.random()-0.5)*2),life:0.35+Math.random()*0.35});}}
 let last=performance.now();
 engine.runRenderLoop(()=>{
   const now=performance.now(),dt=Math.min((now-last)/1000,0.04);last=now;
@@ -395,8 +444,8 @@ engine.runRenderLoop(()=>{
     } else if (runnerVisualRoot) {
       // Glissade dynamique : le corps entier plonge vers l'avant, sans écraser le modèle.
       const slideAmount = slide > 0 ? 1 : 0;
-      const targetPitch = -0.92 * slideAmount;
-      const targetHeight = -0.16 * slideAmount;
+      const targetPitch = runnerSlideBoneCount > 0 ? -0.12 * slideAmount : -0.92 * slideAmount;
+      const targetHeight = runnerSlideBoneCount > 0 ? -0.05 * slideAmount : -0.16 * slideAmount;
       runnerVisualRoot.rotation.x += (targetPitch - runnerVisualRoot.rotation.x) * Math.min(1, dt * 18);
       runnerVisualRoot.position.y += (targetHeight - runnerVisualRoot.position.y) * Math.min(1, dt * 18);
       runnerVisualRoot.scaling.setAll(0.585);
@@ -438,16 +487,12 @@ engine.runRenderLoop(()=>{
       }else if(p.mesh.position.z>14){p.mesh.dispose();pickups.splice(i,1);}
     }
     // Magnetic coins are attracted in the pickup loop below.
-    // Move sleepers and station modules to create a continuous runner illusion.
-    for(const m of scene.meshes){
-      if(m.name==="wood sleeper"){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
-      else if(["station column","ceiling beam","light panel","platform bench","bench back","route sign","route sign display"].includes(m.name)){
-        m.position.z+=speed*dt;if(m.position.z>15)m.position.z=-100;
-      }else if(m.name==="wall inset"){
-        m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-96;
-      }
-    }
-    if(Math.floor(score)%5===0)updateUI();
+    // Recycler uniquement les groupes statiques pré-indexés.
+    for(const m of scrollingSleepers){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-108;}
+    for(const m of scrollingPortals){m.position.z+=speed*dt;if(m.position.z>15)m.position.z=-100;}
+    for(const m of scrollingWallInsets){m.position.z+=speed*dt;if(m.position.z>12)m.position.z=-96;}
+    const currentMeter=Math.floor(score);
+    if(currentMeter!==lastHudMeter){lastHudMeter=currentMeter;updateUI();}
     if(shieldTime>0){powerupEl.textContent="HOVERBOARD · "+Math.ceil(shieldTime)+" s";powerupEl.removeAttribute("hidden");}
     else if(magnetTime>0){powerupEl.textContent="AIMANT · "+Math.ceil(magnetTime)+" s";powerupEl.removeAttribute("hidden");}
     else powerupEl.setAttribute("hidden","");
