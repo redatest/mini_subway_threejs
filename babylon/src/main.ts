@@ -2,7 +2,7 @@ import "./style.css";
 import "@babylonjs/loaders/glTF";
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode, Quaternion, DynamicTexture, Texture,
+  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, Material, TransformNode, Quaternion, DynamicTexture, Texture,
   ShadowGenerator, Mesh, AbstractMesh, Animation, AnimationGroup, SceneLoader, EasingFunction, CubicEase, PointLight, GlowLayer,
 } from "@babylonjs/core";
 
@@ -203,17 +203,17 @@ applySurface(mats.teal, "painted-teal", "paint", 2, 3, 0.16);
 applySurface(mats.glass, "train-glass", "glass", 1, 1, 0.06);
 
 const shadowCasters: AbstractMesh[] = [];
-function box(name:string, pos:Vector3, size:Vector3, mat:PBRMaterial, parent?:TransformNode) {
+function box(name:string, pos:Vector3, size:Vector3, mat:Material, parent?:TransformNode) {
   const m = MeshBuilder.CreateBox(name,{width:size.x,height:size.y,depth:size.z},scene);
   m.position.copyFrom(pos); m.material=mat; if(parent) m.parent=parent;
   m.receiveShadows = true; shadows.addShadowCaster(m); shadowCasters.push(m); return m;
 }
-function cyl(name:string,pos:Vector3,diameter:number,height:number,mat:PBRMaterial,parent?:TransformNode) {
+function cyl(name:string,pos:Vector3,diameter:number,height:number,mat:Material,parent?:TransformNode) {
   const m=MeshBuilder.CreateCylinder(name,{diameter,height,tessellation:24},scene);
   m.position.copyFrom(pos);m.material=mat;if(parent)m.parent=parent;
   shadows.addShadowCaster(m);shadowCasters.push(m);return m;
 }
-function sphere(name:string,pos:Vector3,diameter:number,mat:PBRMaterial,parent?:TransformNode) {
+function sphere(name:string,pos:Vector3,diameter:number,mat:Material,parent?:TransformNode) {
   const m=MeshBuilder.CreateSphere(name,{diameter,segments:20},scene);
   m.position.copyFrom(pos);m.material=mat;if(parent)m.parent=parent;
   shadows.addShadowCaster(m);shadowCasters.push(m);return m;
@@ -420,7 +420,7 @@ function hazard(lane:number,kind:Hazard["kind"],z=-76){
       box("train side stripe",new Vector3(side*1.04,-0.35,0),new Vector3(0.04,0.16,9.2),mats.yellow,h as unknown as TransformNode);
     }
     for (const hx of [-0.62,0.62]) {
-      sphere("train headlight",new Vector3(hx,-1.25,5.32),0.24,headlampMaterial as unknown as PBRMaterial,h as unknown as TransformNode);
+      sphere("train headlight",new Vector3(hx,-1.25,5.32),0.24,headlampMaterial,h as unknown as TransformNode);
       cyl("train headlight bezel",new Vector3(hx,-1.25,5.27),0.34,0.08,mats.metal,h as unknown as TransformNode);
     }
     box("train roof equipment",new Vector3(0,2.02,-0.1),new Vector3(1.25,0.18,5.8),mats.dark,h as unknown as TransformNode);
