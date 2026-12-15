@@ -2,14 +2,14 @@ import "./style.css";
 import "@babylonjs/loaders/glTF";
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode, Quaternion,
+  FreeCamera, MeshBuilder, StandardMaterial, PBRMaterial, TransformNode, Quaternion, DynamicTexture, Texture,
   ShadowGenerator, Mesh, AbstractMesh, Animation, AnimationGroup, SceneLoader, EasingFunction, CubicEase,
 } from "@babylonjs/core";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#renderCanvas")!;
 const isMobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false, antialias: !isMobile, adaptToDeviceRatio: false, powerPreference: "high-performance" });
-engine.setHardwareScalingLevel(Math.min(isMobile ? 2.15 : 1.5, Math.max(isMobile ? 1.25 : 1, window.devicePixelRatio / 1.55)));
+engine.setHardwareScalingLevel(isMobile ? 1.25 : 1.0);
 engine.disableUniformBuffers = false;
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.035, 0.065, 0.105, 1);
@@ -34,15 +34,105 @@ hemi.groundColor = new Color3(0.12, 0.16, 0.23);
 const sun = new DirectionalLight("station-key", new Vector3(-0.35, -1, 0.5), scene);
 sun.position = new Vector3(-12, 22, 12);
 sun.intensity = 2.2;
-const shadows = new ShadowGenerator(isMobile ? 512 : 1024, sun);
+const shadows = new ShadowGenerator(isMobile ? 1024 : 2048, sun);
 shadows.useBlurExponentialShadowMap = !isMobile;
-shadows.blurKernel = 12;
+shadows.blurKernel = isMobile ? 8 : 16;
 shadows.darkness = 0.28;
 
 function pbr(name: string, color: Color3, metallic = 0, roughness = 0.7) {
   const m = new PBRMaterial(name, scene);
   m.albedoColor = color; m.metallic = metallic; m.roughness = roughness;
   return m;
+}
+
+// Textures procédurales haute résolution : aucun téléchargement ni CDN requis.
+// Les cartes de hauteur sont converties en normales pour donner un vrai relief PBR.
+type SurfaceStyle = "asphalt" | "concrete" | "steel" | "rubber" | "paint" | "glass";
+function applySurface(material: PBRMaterial, name: string, style: SurfaceStyle, repeatU: number, repeatV: number, bumpLevel = 0.28) {
+  const size = isMobile ? 1024 : 2048;
+  const heightCanvas = document.createElement("canvas");
+  heightCanvas.width = heightCanvas.height = size;
+  const hctx = heightCanvas.getContext("2d", { willReadFrequently: true })!;
+  const heightImage = hctx.createImageData(size, size);
+  const colorCanvas = document.createElement("canvas");
+  colorCanvas.width = colorCanvas.height = size;
+  const cctx = colorCanvas.getContext("2d", { willReadFrequently: true })!;
+  const colorImage = cctx.createImageData(size, size);
+  const hash = (x: number, y: number) => {
+    let n = Math.imul(x ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(y ^ 0x85ebca6b, 0xc2b2ae35);
+    n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
+    return ((n ^ (n >>> 15)) >>> 0) / 4294967295;
+  };
+  const coarse = (x: number, y: number) => hash(x >> 3, y >> 3);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const n = hash(x, y), broad = coarse(x, y);
+      let grain = (n - 0.5) * 25 + (broad - 0.5) * 22;
+      let relief = 105 + (n - 0.5) * 65 + (broad - 0.5) * 48;
+      if (style === "asphalt") {
+        const speck = n > 0.988 ? 34 : n < 0.018 ? -25 : 0;
+        grain += speck; relief += speck * 1.8;
+      } else if (style === "concrete") {
+        const pores = n > 0.992 ? -42 : n < 0.012 ? 28 : 0;
+        grain += pores; relief += pores * 1.4;
+      } else if (style === "steel") {
+        const brushed = (hash(x, y >> 2) - 0.5) * 24;
+        grain += brushed; relief += brushed * 0.7;
+      } else if (style === "rubber") {
+        const rib = Math.sin(y * 0.22) * 7;
+        grain += rib; relief += rib * 1.7;
+      } else if (style === "paint") {
+        const chip = n > 0.997 ? -55 : 0;
+        grain += chip; relief += chip * 1.2;
+      } else {
+        const streak = Math.sin((x + y * 0.22) * 0.035) * 3;
+        grain += streak; relief += streak * 0.4;
+      }
+      const value = Math.max(0, Math.min(255, 224 + grain));
+      colorImage.data[i] = value;
+      colorImage.data[i + 1] = value;
+      colorImage.data[i + 2] = value;
+      colorImage.data[i + 3] = 255;
+      const hv = Math.max(0, Math.min(255, relief));
+      heightImage.data[i] = hv; heightImage.data[i + 1] = hv;
+      heightImage.data[i + 2] = hv; heightImage.data[i + 3] = 255;
+    }
+  }
+  cctx.putImageData(colorImage, 0, 0);
+  hctx.putImageData(heightImage, 0, 0);
+  const normalCanvas = document.createElement("canvas");
+  normalCanvas.width = normalCanvas.height = size;
+  const nctx = normalCanvas.getContext("2d")!;
+  const normalImage = nctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    const left = heightImage.data[(y * size + ((x - 1 + size) % size)) * 4];
+    const right = heightImage.data[(y * size + ((x + 1) % size)) * 4];
+    const up = heightImage.data[((y - 1 + size) % size) * size * 4 + x * 4];
+    const down = heightImage.data[((y + 1) % size) * size * 4 + x * 4];
+    const nx = (left - right) * 0.018, ny = (up - down) * 0.018, nz = 1;
+    const length = Math.hypot(nx, ny, nz);
+    normalImage.data[i] = (nx / length * 0.5 + 0.5) * 255;
+    normalImage.data[i + 1] = (ny / length * 0.5 + 0.5) * 255;
+    normalImage.data[i + 2] = (nz / length * 0.5 + 0.5) * 255;
+    normalImage.data[i + 3] = 255;
+  }
+  nctx.putImageData(normalImage, 0, 0);
+  const colorTexture = new DynamicTexture(name + "-albedo", colorCanvas, scene, false, Texture.TRILINEAR_SAMPLINGMODE);
+  const normalTexture = new DynamicTexture(name + "-normal", normalCanvas, scene, false, Texture.TRILINEAR_SAMPLINGMODE);
+  for (const texture of [colorTexture, normalTexture]) {
+    texture.wrapU = Texture.WRAP_ADDRESSMODE;
+    texture.wrapV = Texture.WRAP_ADDRESSMODE;
+    texture.anisotropicFilteringLevel = 16;
+    texture.uScale = repeatU;
+    texture.vScale = repeatV;
+    texture.update(false);
+  }
+  material.albedoTexture = colorTexture;
+  material.bumpTexture = normalTexture;
+  material.bumpTexture.level = bumpLevel;
+
 }
 const mats = {
   floor: pbr("track asphalt", new Color3(0.075,0.105,0.15), 0.12, 0.82),
@@ -60,6 +150,15 @@ const mats = {
   gold: pbr("coin gold", new Color3(1,0.62,0.035), 0.82, 0.2),
   green: pbr("green accent", new Color3(0.02,0.65,0.42), 0.25, 0.3),
 };
+// Affectation des cartes de surface aux matériaux principaux de la station.
+applySurface(mats.floor, "track-asphalt", "asphalt", 3, 34, 0.42);
+applySurface(mats.concrete, "station-concrete", "concrete", 3, 3, 0.34);
+applySurface(mats.metal, "brushed-metal", "steel", 2, 8, 0.2);
+applySurface(mats.dark, "dark-rubber-metal", "rubber", 2, 12, 0.24);
+applySurface(mats.yellow, "safety-paint", "paint", 1, 5, 0.12);
+applySurface(mats.teal, "painted-teal", "paint", 2, 3, 0.16);
+applySurface(mats.glass, "train-glass", "glass", 1, 1, 0.06);
+
 const shadowCasters: AbstractMesh[] = [];
 function box(name:string, pos:Vector3, size:Vector3, mat:PBRMaterial, parent?:TransformNode) {
   const m = MeshBuilder.CreateBox(name,{width:size.x,height:size.y,depth:size.z},scene);
