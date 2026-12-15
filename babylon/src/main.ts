@@ -186,7 +186,7 @@ async function loadRunnerModel() {
 }
 void loadRunnerModel();
 const coins:Mesh[]=[];
-type Hazard={mesh:Mesh;kind:"crate"|"barrier"|"train";lane:number};
+type Hazard={mesh:Mesh;kind:"crate"|"barrier"|"cone"|"turnstile"|"train";lane:number};
 const hazards:Hazard[]=[];
 function coin(lane:number,z:number,height=1.45){
   const c=MeshBuilder.CreateTorus("gold coin",{diameter:0.78,thickness:0.16,tessellation:28},scene);
@@ -204,6 +204,15 @@ function hazard(lane:number,kind:Hazard["kind"],z=-76){
     h=box("overhead barrier",new Vector3(x,1.82,z),new Vector3(1.8,0.32,0.85),mats.yellow);
     box("barrier leg",new Vector3(-0.72,-0.78,0),new Vector3(0.13,1.55,0.13),mats.red,h as unknown as TransformNode);
     box("barrier leg",new Vector3(0.72,-0.78,0),new Vector3(0.13,1.55,0.13),mats.red,h as unknown as TransformNode);
+  }else if(kind==="cone"){
+    h=MeshBuilder.CreateCylinder("warning cone",{diameterTop:0.06,diameterBottom:0.9,height:1.15,tessellation:16},scene);
+    h.position.set(x,0.58,z);h.material=mats.orange;h.receiveShadows=true;shadows.addShadowCaster(h);
+    const band=box("cone reflective band",new Vector3(0,0.12,0),new Vector3(0.53,0.12,0.53),mats.white,h as unknown as TransformNode);
+  }else if(kind==="turnstile"){
+    h=box("station turnstile",new Vector3(x,0.78,z),new Vector3(1.5,1.55,0.82),mats.dark);
+    box("turnstile top",new Vector3(0,0.82,0),new Vector3(1.62,0.12,0.9),mats.metal,h as unknown as TransformNode);
+    cyl("turnstile hub",new Vector3(0,0.12,0.46),0.25,0.28,mats.yellow,h as unknown as TransformNode);
+    box("turnstile arm",new Vector3(0,0.1,0.86),new Vector3(1.25,0.1,0.1),mats.white,h as unknown as TransformNode);
   }else{
     h=box("metro train",new Vector3(x,1.95,z),new Vector3(2.05,3.9,10.5),mats.teal);
     box("train windshield",new Vector3(0,0.55,5.28),new Vector3(1.55,1.0,0.08),mats.glass,h as unknown as TransformNode);
@@ -245,11 +254,14 @@ function spawnPattern(){
     hazard(blocked,"train",z);coinLine(safe,z-3,9,2.1);
   }else if(roll<0.36){
     // Two simultaneous low obstacles; the open lane is the intended route.
-    for(let l=0;l<3;l++)if(l!==safe)hazard(l,Math.random()<0.5?"crate":"barrier",z);
+    for(let l=0;l<3;l++)if(l!==safe){
+      const kind:Hazard["kind"] = Math.random()<0.34?"crate":Math.random()<0.5?"cone":Math.random()<0.5?"turnstile":"barrier";
+      hazard(l,kind,z);
+    }
     coinLine(safe,z-2,8);
   }else if(roll<0.54){
     // Jump sequence with a visible elevated coin arc.
-    hazard(safe,"crate",z);coinArc(safe,z-1);
+    hazard(safe,Math.random()<0.5?"crate":"cone",z);coinArc(safe,z-1);
     coinLine((safe+1)%3,z-7,5);
   }else if(roll<0.7){
     // Slide under a maintenance beam, then change lane.
@@ -257,7 +269,7 @@ function spawnPattern(){
   }else if(roll<0.84){
     // Alternating lane gates: requires two quick lane changes.
     const a=Math.floor(Math.random()*3),b=(a+1+Math.floor(Math.random()*2))%3;
-    hazard(a,"crate",z);hazard(b,"barrier",z-15);
+    hazard(a,Math.random()<0.5?"crate":"turnstile",z);hazard(b,"barrier",z-15);
     coinLine((b+1)%3,z-4,6);
   }else{
     // Reward route: a safe coin lane plus a rare power-up.
@@ -412,7 +424,7 @@ engine.runRenderLoop(()=>{
       }
       const zHit=h.kind==="train"?5.25:0.95;
       if(Math.abs(h.mesh.position.z-player.position.z)<zHit+0.2&&Math.abs(h.mesh.position.x-player.position.x)<1.25){
-        const cleared=(h.kind==="crate"&&jump>1.15)||(h.kind==="barrier"&&slide>0.12);
+        const cleared=(h.kind==="crate"&&jump>1.15)||(h.kind==="cone"&&jump>0.78)||(h.kind==="barrier"&&slide>0.12);
         if(!cleared){finish();if(over)return;}
         h.mesh.dispose();hazards.splice(i,1);
       }else if(h.mesh.position.z>15){h.mesh.dispose();hazards.splice(i,1);}
