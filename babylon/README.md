@@ -34,9 +34,10 @@ Pour installer l'APK, télécharger `app-debug.apk`, autoriser temporairement l'
 ## Contenu
 
 - Trois voies, obstacles, trains, pièces et bonus aimant / hoverboard.
-- Personnage GLB animé, taille validée à l'échelle 0,585, transitions de saut et glissade avec posture accroupie.
-- Effets de collecte et de bonus, sons synthétisés, ambiance audio déclenchée après interaction.
+- Personnage GLB animé, taille validée à l'échelle 0,585, animations de course/saut et glissade plongeante dédiée pilotée indépendamment du clip assis.
+- Effets de collecte et de bonus, effets sonores synthétisés et boucle musicale originale générée localement, déclenchée après interaction.
 - Commandes clavier et tactiles, pause, reprise et redémarrage.
-- Décor de station, rails, quais, signalétique et rames détaillées.
+- Décor de station avec brouillard atmosphérique, rails, quais, signalétique et trains mobiles qui avancent à vitesse différenciée.
+- Réglages graphiques adaptatifs : anticrénelage désactivé sur mobile, résolution interne plafonnée, ombres réduites et particules bornées.
 
 Le modèle GLB est téléchargé pendant le build puis servi localement depuis l'application. Aucun CDN n'est requis au lancement du jeu.
