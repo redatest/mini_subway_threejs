@@ -7,11 +7,16 @@ import {
 } from "@babylonjs/core";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#renderCanvas")!;
-const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: true, adaptToDeviceRatio: true });
-engine.setHardwareScalingLevel(Math.min(1.8, Math.max(1, window.devicePixelRatio / 1.5)));
+const isMobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
+const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false, antialias: !isMobile, adaptToDeviceRatio: false, powerPreference: "high-performance" });
+engine.setHardwareScalingLevel(Math.min(isMobile ? 2.15 : 1.5, Math.max(isMobile ? 1.25 : 1, window.devicePixelRatio / 1.55)));
+engine.disableUniformBuffers = false;
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.035, 0.065, 0.105, 1);
 scene.environmentIntensity = 0.8;
+scene.fogMode = Scene.FOGMODE_EXP;
+scene.fogColor = new Color3(0.035, 0.065, 0.105);
+scene.fogDensity = 0.0032;
 scene.imageProcessingConfiguration.toneMappingEnabled = true;
 scene.imageProcessingConfiguration.exposure = 1.15;
 scene.imageProcessingConfiguration.contrast = 1.18;
@@ -29,9 +34,10 @@ hemi.groundColor = new Color3(0.12, 0.16, 0.23);
 const sun = new DirectionalLight("station-key", new Vector3(-0.35, -1, 0.5), scene);
 sun.position = new Vector3(-12, 22, 12);
 sun.intensity = 2.2;
-const shadows = new ShadowGenerator(2048, sun);
-shadows.useBlurExponentialShadowMap = true;
-shadows.blurKernel = 24;
+const shadows = new ShadowGenerator(isMobile ? 512 : 1024, sun);
+shadows.useBlurExponentialShadowMap = !isMobile;
+shadows.blurKernel = 12;
+shadows.darkness = 0.28;
 
 function pbr(name: string, color: Color3, metallic = 0, roughness = 0.7) {
   const m = new PBRMaterial(name, scene);
@@ -128,14 +134,18 @@ let activeRunnerClip: AnimationGroup | null = null;
 let runnerVisualRoot: TransformNode | null = null;
 const runnerClipFor: Record<RunnerState, string[]> = {
   idle: ["Idle"], run: ["Running", "Run"], jump: ["Jump"],
-  slide: ["Sliding", "Slide", "Crouching", "Sitting"], hit: ["No", "Punch"], dead: ["Death"],
+  slide: [], hit: ["No", "Punch"], dead: ["Death"],
 };
 function setRunnerState(next: RunnerState) {
   runnerState = next;
   if (!runnerModelReady) return;
+  if (next === "slide") {
+    activeRunnerClip?.stop();
+    activeRunnerClip = null;
+    return;
+  }
   const names = runnerClipFor[next].map(v => v.toLowerCase());
   const clip = runnerClips.find(g => names.includes(g.name.toLowerCase()))
-    ?? (next === "slide" ? runnerClips.find(g => g.name.toLowerCase().includes("sitting")) : null)
     ?? (next === "hit" ? runnerClips.find(g => g.name.toLowerCase().includes("punch")) : null)
     ?? runnerClips.find(g => g.name.toLowerCase() === "running" || g.name.toLowerCase() === "run");
   if (!clip || clip === activeRunnerClip) return;
@@ -282,8 +292,45 @@ function sfx(kind:"coin"|"jump"|"slide"|"hit"|"power"|"start"|"crash"){
   else if(kind==="start")tone(330,0.28,"triangle",0.04,660);
   else tone(220,0.5,"sawtooth",0.055,45);
 }
-function startAmbience(){try{const ctx=audio();if(ambientGain)return;const osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type="triangle";osc.frequency.value=58;filter.type="lowpass";filter.frequency.value=120;gain.gain.value=0.012;osc.connect(filter);filter.connect(gain);gain.connect(ctx.destination);osc.start();ambientGain=gain;}catch{}}
-function stopAmbience(){if(ambientGain){ambientGain.gain.setTargetAtTime(0, audioContext?.currentTime??0,0.15);ambientGain=null;}}
+let ambientSource: AudioBufferSourceNode | null = null;
+let musicBuffer: AudioBuffer | null = null;
+function buildMusicBuffer(ctx: AudioContext) {
+  if (musicBuffer) return musicBuffer;
+  const sampleRate = ctx.sampleRate, duration = 8;
+  const buffer = ctx.createBuffer(1, sampleRate * duration, sampleRate);
+  const data = buffer.getChannelData(0);
+  const melody = [659.25,783.99,987.77,783.99,587.33,698.46,880,698.46,523.25,659.25,783.99,659.25,587.33,698.46,783.99,587.33];
+  const bass = [110,130.81,98,123.47];
+  for (let i=0;i<data.length;i++) {
+    const t=i/sampleRate, beat=Math.floor(t/0.5)%16, within=t%0.5;
+    const note=melody[beat], env=Math.min(1,within*35)*Math.exp(-within*3.2);
+    const lead=(Math.sin(2*Math.PI*note*t)+0.22*Math.sin(4*Math.PI*note*t))*0.105*env;
+    const bassIndex=Math.floor(t/2)%4, bassEnv=Math.exp(-(t%2)*2.4);
+    const low=Math.sin(2*Math.PI*bass[bassIndex]*t)*0.16*bassEnv;
+    const kickPhase=t%0.5, kick=Math.sin(2*Math.PI*(72-35*kickPhase)*kickPhase)*0.12*Math.exp(-kickPhase*19);
+    data[i]=(lead+low+kick)*0.72;
+  }
+  musicBuffer=buffer;
+  return buffer;
+}
+function startAmbience(){
+  try {
+    const ctx=audio();
+    if(ambientSource)return;
+    const source=ctx.createBufferSource(),gain=ctx.createGain();
+    source.buffer=buildMusicBuffer(ctx);source.loop=true;gain.gain.value=0.34;
+    source.connect(gain);gain.connect(ctx.destination);source.start();
+    ambientSource=source;ambientGain=gain;
+  } catch {}
+}
+function stopAmbience(){
+  if(ambientGain&&audioContext){
+    const gain=ambientGain,source=ambientSource;
+    gain.gain.setTargetAtTime(0,audioContext.currentTime,0.12);
+    if(source){source.stop(audioContext.currentTime+0.55);source.onended=()=>{source.disconnect();gain.disconnect();};}
+    ambientGain=null;ambientSource=null;
+  }
+}
 function begin(){if(started||over)return;started=true;message.setAttribute("hidden","");setRunnerState("run");sfx("start");startAmbience();}
 function move(dir:number){lane=Math.max(0,Math.min(2,lane+dir));targetX=laneX[lane];}
 function jumpNow(){if(jump<=0.02&&slide<=0){jumpVelocity=10.2;setRunnerState("jump");sfx("jump");}}
@@ -319,7 +366,7 @@ canvas.addEventListener("pointerup",e=>{
 
 type FxParticle={mesh:Mesh;velocity:Vector3;life:number};
 const fxParticles:FxParticle[]=[];
-function burst(position:Vector3,material:PBRMaterial,count=8){for(let i=0;i<count;i++){const m=MeshBuilder.CreateSphere("fx-particle",{diameter:0.09+Math.random()*0.09,segments:6},scene);m.position.copyFrom(position);m.material=material;fxParticles.push({mesh:m,velocity:new Vector3((Math.random()-0.5)*4,Math.random()*4+0.8,(Math.random()-0.5)*2),life:0.35+Math.random()*0.35});}}
+function burst(position:Vector3,material:PBRMaterial,count=8){if(fxParticles.length>90)return;for(let i=0;i<Math.min(count,90-fxParticles.length);i++){const m=MeshBuilder.CreateSphere("fx-particle",{diameter:0.09+Math.random()*0.09,segments:6},scene);m.position.copyFrom(position);m.material=material;fxParticles.push({mesh:m,velocity:new Vector3((Math.random()-0.5)*4,Math.random()*4+0.8,(Math.random()-0.5)*2),life:0.35+Math.random()*0.35});}}
 let last=performance.now();
 engine.runRenderLoop(()=>{
   const now=performance.now(),dt=Math.min((now-last)/1000,0.04);last=now;
@@ -334,10 +381,13 @@ engine.runRenderLoop(()=>{
       const run=Math.sin(elapsed*15)*(slide>0?0.06:0.66);
       limbs[0].rotation.x=run;limbs[1].rotation.x=-run;limbs[2].rotation.x=-run*0.7;limbs[3].rotation.x=run*0.7;
     } else if (runnerVisualRoot) {
-      const crouch=slide>0?0.62:1;
-      runnerVisualRoot.scaling.y+=(0.585*crouch-runnerVisualRoot.scaling.y)*Math.min(1,dt*16);
-      const crouchY=slide>0?-0.2:0;
-      runnerVisualRoot.position.y+=(crouchY-runnerVisualRoot.position.y)*Math.min(1,dt*16);
+      // Glissade dynamique : le corps entier plonge vers l'avant, sans écraser le modèle.
+      const slideAmount = slide > 0 ? 1 : 0;
+      const targetPitch = -0.92 * slideAmount;
+      const targetHeight = -0.16 * slideAmount;
+      runnerVisualRoot.rotation.x += (targetPitch - runnerVisualRoot.rotation.x) * Math.min(1, dt * 18);
+      runnerVisualRoot.position.y += (targetHeight - runnerVisualRoot.position.y) * Math.min(1, dt * 18);
+      runnerVisualRoot.scaling.setAll(0.585);
     }
     if (hitTime>0) { hitTime=Math.max(0,hitTime-dt); if(hitTime===0 && !over) setRunnerState("run"); }
     if (runnerState==="jump" && jump===0) setRunnerState("run");
@@ -354,7 +404,12 @@ engine.runRenderLoop(()=>{
       }else if(c.position.z>13){c.dispose();coins.splice(i,1);}
     }
     for(let i=hazards.length-1;i>=0;i--){
-      const h=hazards[i];h.mesh.position.z+=speed*dt;
+      const h=hazards[i];
+      h.mesh.position.z+=speed*dt*(h.kind==="train"?1.16:1);
+      if(h.kind==="train"){
+        h.mesh.position.x=laneX[h.lane]+Math.sin(elapsed*2.1+h.lane)*0.025;
+        h.mesh.rotation.z=Math.sin(elapsed*1.7+h.lane)*0.002;
+      }
       const zHit=h.kind==="train"?5.25:0.95;
       if(Math.abs(h.mesh.position.z-player.position.z)<zHit+0.2&&Math.abs(h.mesh.position.x-player.position.x)<1.25){
         const cleared=(h.kind==="crate"&&jump>1.15)||(h.kind==="barrier"&&slide>0.12);
